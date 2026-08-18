@@ -122,18 +122,9 @@ function addListAttributesForToken(token, opt) {
       token.attrs = []
     }
 
-    // Default attributes for lists without markerInfo
-    if (opt.useCounterStyle) {
-      // Do not add type attribute; add class so user CSS/@counter-style can target
-      addAttr(token, 'class', 'ol-decimal')
-      if (!opt.omitMarkerMetadata) {
-        addAttr(token, 'data-marker-suffix', '.')
-      }
-      return
+    if (!opt.useCounterStyle) {
+      addAttr(token, 'type', '1')
     }
-
-    // Fallback default (legacy behavior)
-    addAttr(token, 'type', '1')
     addAttr(token, 'class', 'ol-decimal')
     if (!opt.omitMarkerMetadata) {
       addAttr(token, 'data-marker-suffix', '.')
@@ -147,7 +138,8 @@ function addListAttributesForToken(token, opt) {
   const typeAttrs = getTypeAttributes(markerInfo.type, firstMarker, opt)
   
   // Reset attribute array
-  token.attrs = []
+  const attrs = []
+  token.attrs = attrs
   // Add attributes in expected order
   // Standard marker: type -> start -> class -> data-marker-*
   // Custom marker or alwaysMarkerSpan: role -> start -> class -> data-marker-* (no type attribute)
@@ -155,12 +147,12 @@ function addListAttributesForToken(token, opt) {
   // 1. type attribute or role attribute (add first)
   // Always use role="list" for alwaysMarkerSpan
   if (!opt.useCounterStyle && typeAttrs.type && !opt.alwaysMarkerSpan) {
-    addAttr(token, 'type', typeAttrs.type)
+    attrs.push(['type', typeAttrs.type])
   } else if (!opt.useCounterStyle) {
     // In non-counter-style mode, custom markers (or alwaysMarkerSpan) use role=list.
-    addAttr(token, 'role', 'list')
+    attrs.push(['role', 'list'])
     if (opt.hasListStyleNone) {
-      addAttr(token, 'style', 'list-style: none;')
+      attrs.push(['style', 'list-style: none;'])
     }
   }
   
@@ -174,22 +166,20 @@ function addListAttributesForToken(token, opt) {
   }
   const firstNumber = startOverride ?? (firstMarker?.originalNumber ?? firstMarker?.number)
   if (firstNumber !== undefined && firstNumber !== 1) {
-    addAttr(token, 'start', String(firstNumber))
+    attrs.push(['start', String(firstNumber)])
   }
   
   // 3. Add class attribute
-  if (typeAttrs.class) {
-    addAttr(token, 'class', typeAttrs.class)
-  }
+  attrs.push(['class', typeAttrs.class])
   // 4. data-marker-prefix/suffix
   if (!opt.omitMarkerMetadata) {
     if (firstMarker?.prefix) {
-      addAttr(token, 'data-marker-prefix', firstMarker.prefix)
+      attrs.push(['data-marker-prefix', firstMarker.prefix])
     }
     // Do not emit data-marker-suffix when suffix is only whitespace (halfwidth or fullwidth)
     const suffix = firstMarker?.suffix
     if (suffix && !WHITESPACE_SUFFIX_REGEX.test(suffix)) {
-      addAttr(token, 'data-marker-suffix', suffix)
+      attrs.push(['data-marker-suffix', suffix])
     }
   }
 }

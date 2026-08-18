@@ -42,22 +42,14 @@ export function processHtmlBlocks(state) {
       const lines = token.content.split('\n')
       const spacesToRemove = listIndentLevel * 2  // 1 level = 2 spaces
       
-      const adjustedLines = lines.map(line => {
-        // Check leading whitespace
-        const match = line.match(/^(\s*)(.*)$/)
-        if (match) {
-          const leadingSpaces = match[1]
-          const content = match[2]
-          
-          // Remove list indent amount
-          if (leadingSpaces.length >= spacesToRemove) {
-            return leadingSpaces.substring(spacesToRemove) + content
-          }
+      for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+        const leadingWhitespaceLength = lines[lineIndex].search(/\S|$/)
+        if (leadingWhitespaceLength >= spacesToRemove) {
+          lines[lineIndex] = lines[lineIndex].slice(spacesToRemove)
         }
-        return line
-      })
-      
-      token.content = adjustedLines.join('\n')
+      }
+
+      token.content = lines.join('\n')
       
       // Add newline if next token is list_item_close
       if (i + 1 < tokens.length && tokens[i + 1].type === 'list_item_close') {

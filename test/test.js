@@ -7,6 +7,7 @@ import mditAttrs from 'markdown-it-attrs'
 import mditDeflist from 'markdown-it-deflist'
 import mditStrongJa from '@peaceroad/markdown-it-strong-ja'
 import { detectMarkerType, detectSequencePattern, getSymbolForNumber } from '../src/types-utility.js'
+import { moveParagraphAttributesToDL } from '../src/phase0-description-list.js'
 
 let __dirname = path.dirname(new URL(import.meta.url).pathname)
 const isWindows = (process.platform === 'win32')
@@ -29,6 +30,41 @@ assert.throws(
   'descriptionListAttrs must reject ambiguous boolean values'
 )
 
+const reusableAfterInvalidSetup = mdit({ html: true })
+assert.throws(
+  () => reusableAfterInvalidSetup.use(mditNumberingUl, { descriptionListAttrs: true }),
+  /descriptionListAttrs must be "delegate", "parse", or false/
+)
+assert.doesNotThrow(
+  () => reusableAfterInvalidSetup.use(mditNumberingUl),
+  'a failed first setup must not mark the markdown-it instance as installed'
+)
+assert.strictEqual(
+  reusableAfterInvalidSetup.render('- 1. recovered\n'),
+  '<ol type="1" class="ol-decimal" data-marker-suffix=".">\n<li>recovered</li>\n</ol>\n'
+)
+assert.throws(
+  () => reusableAfterInvalidSetup.use(mditNumberingUl, { descriptionListAttrs: true }),
+  /already registered on this markdown-it instance/,
+  'an installed plugin must report duplicate registration before validating later options'
+)
+
+for (const preset of ['default', 'commonmark']) {
+  assert.strictEqual(
+    mdit(preset, { html: true }).use(mditNumberingUl).render('- 1. one\n- 2. two\n'),
+    '<ol type="1" class="ol-decimal" data-marker-suffix=".">\n' +
+      '<li>one</li>\n' +
+      '<li>two</li>\n' +
+      '</ol>\n',
+    `${preset} preset should keep the numbered-list pipeline available`
+  )
+}
+assert.strictEqual(
+  mdit('zero', { html: true }).use(mditNumberingUl).render('- 1. one\n- 2. two\n'),
+  '<p>- 1. one\n- 2. two</p>\n',
+  'zero preset should register safely and remain a no-op without list tokens'
+)
+
 assert.deepStrictEqual(
   detectSequencePattern(['ア． one', 'ア． two', 'ア． three']),
   { type: 'katakana' },
@@ -39,6 +75,12 @@ assert.deepStrictEqual(
   detectSequencePattern(['イ． one', 'イ． two', 'イ． three']),
   { type: 'katakana-iroha' },
   'repeated イ markers should still prefer iroha where イ is the first symbol'
+)
+
+assert.strictEqual(
+  detectSequencePattern(['1. one', '2. two', '3. three']),
+  null,
+  'unambiguous numeric markers should skip sequence classification'
 )
 
 assert.strictEqual(getSymbolForNumber('lower-latin', 27), 'aa')
@@ -106,6 +148,119 @@ assert.strictEqual(
   '<ul>\n<li class="term">\n<p><strong>Term</strong></p>\n<p>Description</p>\n</li>\n</ul>\n',
   'descriptionListAttrs: false should not treat term attrs as DL syntax'
 )
+
+const nestedDescriptionListSource =
+  '- **Outer**\n\n' +
+  '  Description\n\n' +
+  '  - **Inner**  \n' +
+  '    Inner description\n' +
+  '    {.inner}\n'
+const nestedDescriptionListHtml =
+  '<dl>\n' +
+  '<dt>Outer</dt>\n' +
+  '<dd>\n' +
+  '<p>Description</p>\n' +
+  '<dl class="inner">\n' +
+  '<dt>Inner</dt>\n' +
+  '<dd>\n' +
+  '<p>Inner description</p>\n' +
+  '</dd>\n' +
+  '</dl>\n' +
+  '</dd>\n' +
+  '</dl>\n'
+
+for (const attrsFirst of [true, false]) {
+  const md = mdit({ html: true })
+  if (attrsFirst) md.use(mditAttrs)
+  md.use(mditNumberingUl, { descriptionList: true })
+  if (!attrsFirst) md.use(mditAttrs)
+  assert.strictEqual(
+    md.render(nestedDescriptionListSource),
+    nestedDescriptionListHtml,
+    `nested description-list attrs must stay on the inner DL when attrs is loaded ${attrsFirst ? 'first' : 'last'}`
+  )
+}
+
+const denseDescriptionListCount = 32
+const denseDescriptionListSource = Array.from(
+  { length: denseDescriptionListCount },
+  (_, index) => `- **Term ${index}**  \n  Description ${index}\n  {.dl-${index}}`
+).join('\n\nseparator\n\n') + '\n'
+const denseDescriptionListMd = mdit({ html: true })
+  .use(mditAttrs)
+  .use(mditNumberingUl, { descriptionList: true })
+denseDescriptionListMd.disable('numbering_dl_attrs')
+const denseDescriptionListEnv = {}
+const denseDescriptionListTokens = denseDescriptionListMd.parse(
+  denseDescriptionListSource,
+  denseDescriptionListEnv
+)
+const denseDescriptionListTokenArray = denseDescriptionListTokens
+let denseDescriptionListSplices = 0
+denseDescriptionListTokens.splice = (...args) => {
+  denseDescriptionListSplices++
+  return Array.prototype.splice.call(denseDescriptionListTokens, ...args)
+}
+try {
+  moveParagraphAttributesToDL(denseDescriptionListTokens)
+} finally {
+  delete denseDescriptionListTokens.splice
+}
+assert.strictEqual(
+  denseDescriptionListTokens,
+  denseDescriptionListTokenArray,
+  'dense DL attr migration must preserve the state.tokens array object'
+)
+assert.strictEqual(
+  denseDescriptionListSplices,
+  0,
+  'dense DL attr migration must compact carriers without repeated token-array splices'
+)
+const denseDescriptionListHtml = denseDescriptionListMd.renderer.render(
+  denseDescriptionListTokens,
+  denseDescriptionListMd.options,
+  denseDescriptionListEnv
+)
+assert.strictEqual(
+  (denseDescriptionListHtml.match(/<dl class="dl-\d+">/g) || []).length,
+  denseDescriptionListCount,
+  'dense DL attr migration must preserve every carrier attribute'
+)
+assert.ok(
+  !denseDescriptionListHtml.includes('{.dl-'),
+  'dense DL attr migration must remove every consumed carrier paragraph'
+)
+
+assert.strictEqual(
+  mdit({ html: true })
+    .use(mditNumberingUl, { descriptionList: true, descriptionListAttrs: 'parse' })
+    .render(nestedDescriptionListSource),
+  nestedDescriptionListHtml,
+  'nested description-list attrs must stay on the inner DL in legacy parse mode'
+)
+
+for (const attrsFirst of [true, false]) {
+  const md = mdit({ html: true })
+  if (attrsFirst) md.use(mditAttrs)
+  md.use(mditNumberingUl, { descriptionList: true, descriptionListAttrs: false })
+  if (!attrsFirst) md.use(mditAttrs)
+  assert.strictEqual(
+    md.render(nestedDescriptionListSource),
+    '<dl>\n' +
+      '<dt>Outer</dt>\n' +
+      '<dd>\n' +
+      '<p>Description</p>\n' +
+      '<dl>\n' +
+      '<dt>Inner</dt>\n' +
+      '<dd>\n' +
+      '<p class="inner">Inner description\n</p>\n' +
+      '</dd>\n' +
+      '</dl>\n' +
+      '</dd>\n' +
+      '</dl>\n',
+    `descriptionListAttrs: false must leave nested attrs to markdown-it-attrs when attrs is loaded ${attrsFirst ? 'first' : 'last'}`
+  )
+}
 
 // Test configuration helper
 const createTestConfig = (name, options, testFiles) => ({
@@ -186,6 +341,35 @@ assert.strictEqual(
     '</li>\n' +
     '</ol>\n',
   'batched flattening must handle independent siblings and deferred ancestors'
+)
+
+const denseFlatteningMd = mdit({ html: true }).use(mditNumberingUl)
+let denseFlatteningTokenArray = null
+let denseFlatteningArrayIdentityPreserved = false
+let denseFlatteningSpliceCalls = 0
+denseFlatteningMd.core.ruler.before('numbering_ul_phases', 'capture_dense_flattening_tokens', (state) => {
+  denseFlatteningTokenArray = state.tokens
+  state.tokens.splice = (...args) => {
+    denseFlatteningSpliceCalls++
+    return Array.prototype.splice.call(state.tokens, ...args)
+  }
+})
+denseFlatteningMd.core.ruler.after('numbering_ul_phases', 'verify_dense_flattening_tokens', (state) => {
+  denseFlatteningArrayIdentityPreserved = state.tokens === denseFlatteningTokenArray
+  delete state.tokens.splice
+})
+denseFlatteningMd.render(
+  Array.from({ length: 32 }, (_, index) => `- 1. Item ${index}\n\nseparator ${index}\n`).join('\n')
+)
+assert.strictEqual(
+  denseFlatteningArrayIdentityPreserved,
+  true,
+  'batched flattening must preserve the state.tokens array identity'
+)
+assert.strictEqual(
+  denseFlatteningSpliceCalls,
+  0,
+  'batched flattening must rebuild dense sibling replacements without token-array splices'
 )
 
 assert.strictEqual(

@@ -9,31 +9,28 @@ import { normalizeLiteralOrderedLists } from './src/preprocess-literal-lists.js'
 
 const INSTALL_FLAG = Symbol.for('@peaceroad/markdown-it-numbering-ul-regarded-as-ol/installed')
 
+const DEFAULT_OPTIONS = Object.freeze({
+  descriptionList: false,
+  descriptionListWithDiv: false,
+  descriptionListDivClass: '',
+  descriptionListAttrs: 'delegate',
+  unremoveUlNest: false,
+  alwaysMarkerSpan: false,
+  markerSpanClass: 'li-num',
+  hasListStyleNone: false,
+  omitMarkerMetadata: false,
+  useCounterStyle: false,
+  addMarkerStyleToClass: false,
+  enableLiteralNumberingFix: false
+})
+
 const mditNumberingUl = (md, option) => {
   if (md[INSTALL_FLAG]) {
     throw new Error('@peaceroad/markdown-it-numbering-ul-regarded-as-ol is already registered on this markdown-it instance')
   }
-  Object.defineProperty(md, INSTALL_FLAG, {
-    value: true,
-    configurable: false
-  })
 
   const opt = {
-    // Core options
-    descriptionList: false,       // Convert **Term** patterns to <dl>/<dt>/<dd>
-    descriptionListWithDiv: false,// Wrap description list items in <div> blocks
-    descriptionListDivClass: '',  // Class name applied to generated <div>. For example, `di` (Description Item).
-    descriptionListAttrs: 'delegate', // 'delegate'=let markdown-it-attrs parse DL attrs, 'parse'=legacy local parser, false=disable DL attrs
-    unremoveUlNest: false,        // true=preserve ul>li>ol nesting, false=flatten to ol>li
-    alwaysMarkerSpan: false,      // true=use <span class="li-num">, false=normal numbering
-    markerSpanClass: 'li-num',    // class name to use for marker spans (customizable)
-    hasListStyleNone: false,      // true=add style="list-style: none;" when role="list" is used
-    omitMarkerMetadata: false,    // true=omit data-marker-prefix/suffix attributes
-    useCounterStyle: false,       // true=users will use @counter-style; suppress marker spans and role attr
-    addMarkerStyleToClass: false, // true=append -with-* marker style suffix to class names
-    enableLiteralNumberingFix: false, // true=normalize nested lists that don't start at 1 (opt-in)
-
-    // Override with user options
+    ...DEFAULT_OPTIONS,
     ...option
   }
 
@@ -49,6 +46,8 @@ const mditNumberingUl = (md, option) => {
       opt.descriptionListAttrs !== false) {
     throw new Error('descriptionListAttrs must be "delegate", "parse", or false')
   }
+  opt._hasMarkdownItAttrs = false
+  const descriptionListEnabled = !!(opt.descriptionList || opt.descriptionListWithDiv)
 
   const addRuleAfter = (ruler, afterName, ruleName, fn) => {
     try {
@@ -63,30 +62,41 @@ const mditNumberingUl = (md, option) => {
   }
 
   const dlProcessor = (state) => {
-    if (!opt.descriptionList && !opt.descriptionListWithDiv) {
-      return true
+    if (!descriptionListEnabled) {
+      return
     }
-    opt._hasMarkdownItAttrs = hasRule(md.core.ruler, 'curly_attributes')
-    try {
+
+    if (opt.descriptionListAttrs === 'delegate') {
+      opt._hasMarkdownItAttrs = hasRule(md.core.ruler, 'curly_attributes')
+      try {
+        processDescriptionList(state.tokens, opt)
+      } finally {
+        opt._hasMarkdownItAttrs = false
+      }
+    } else {
       processDescriptionList(state.tokens, opt)
-    } finally {
-      delete opt._hasMarkdownItAttrs
     }
-    return true
   }
 
   const listProcessor = (state) => {
     const tokens = state.tokens
     let hasAnyList = false
+    let hasNestedHtmlBlock = false
     for (let i = 0; i < tokens.length; i++) {
-      const type = tokens[i]?.type
-      if (type === 'bullet_list_open' || type === 'ordered_list_open') {
+      const token = tokens[i]
+      const type = token?.type
+      if (!hasAnyList && (type === 'bullet_list_open' || type === 'ordered_list_open')) {
         hasAnyList = true
+      }
+      if (!hasNestedHtmlBlock && type === 'html_block' && token.level > 0) {
+        hasNestedHtmlBlock = true
+      }
+      if (hasAnyList && hasNestedHtmlBlock) {
         break
       }
     }
     if (!hasAnyList) {
-      return true
+      return
     }
 
     // Normalize literal nested ordered lists (markdown-it only creates nested lists when they start at 1)
@@ -101,22 +111,7 @@ const mditNumberingUl = (md, option) => {
     // ===== PHASE 2: Token Conversion =====
     // Convert bullet_list to ordered_list based on Phase1 analysis
     // Note: simplifyNestedBulletLists removes tokens, changing indices
-    convertLists(tokens, listInfos, opt)
-
-    let hasOrderedList = false
-    let hasNestedHtmlBlock = false
-    for (let i = 0; i < tokens.length; i++) {
-      const token = tokens[i]
-      if (!hasOrderedList && token.type === 'ordered_list_open') {
-        hasOrderedList = true
-      }
-      if (!hasNestedHtmlBlock && token.type === 'html_block' && token.level > 0) {
-        hasNestedHtmlBlock = true
-      }
-      if (hasOrderedList && hasNestedHtmlBlock) {
-        break
-      }
-    }
+    const hasOrderedList = convertLists(tokens, listInfos, opt)
 
     // ===== PHASE 3: Add Attributes =====
     // Add type, class, data-* attributes to converted lists
@@ -137,22 +132,27 @@ const mditNumberingUl = (md, option) => {
       generateSpans(tokens, opt)
     }
 
-    return true
   }
 
   md.core.ruler.before('inline', 'numbering_dl_parser', dlProcessor)
   md.core.ruler.after('numbering_dl_parser', 'numbering_ul_phases', listProcessor)
 
   // Description list: Move paragraph attributes to dl and add custom renderers
-  if (opt.descriptionList || opt.descriptionListWithDiv) {
+  if (descriptionListEnabled && opt.descriptionListAttrs !== false) {
     // Move paragraph attributes to dl (after inline and any attribute plugins)
     const dlAttrProcessor = (state) => {
       moveParagraphAttributesToDL(state.tokens)
-      return true
     }
 
     addRuleAfter(md.core.ruler, 'curly_attributes', 'numbering_dl_attrs', dlAttrProcessor)
   }
+
+  // Mark installation only after validation and rule registration succeed. In
+  // particular, invalid options must not poison an otherwise reusable instance.
+  Object.defineProperty(md, INSTALL_FLAG, {
+    value: true,
+    configurable: false
+  })
 }
 
 export default mditNumberingUl

@@ -17,7 +17,7 @@
 | `index.js` | registers the processing pipeline |
 | `listTypes.json` | canonical marker definitions |
 | `src/types-utility.js` | marker detection, attributes, caches |
-| `src/list-helpers.js` | shared helpers (`findMatchingClose`, etc.) |
+| `src/list-helpers.js` | shared close-index and marker-number helpers |
 | `src/preprocess-literal-lists.js` | rewrites "literal" nested ordered lists |
 | `src/phase0-description-list.js` | description list conversion |
 | `src/phase1-analyze.js` | list discovery + marker analysis |
@@ -52,6 +52,7 @@
 
 3. **Phase 2 - `convertLists` + `simplifyNestedBulletLists`**
    - Converts eligible `bullet_list` instances into `ordered_list`, removes marker text from inline tokens, and stores `_markerInfo` on list tokens.
+   - Returns whether the analyzed stream contains an ordered list so Phase 3/5 gates reuse the conversion pass instead of rescanning `listInfos`.
    - Flattens `ul > li > ol` scaffolding (the "- 1." pattern) only when every `li` starts with a direct child inner list (no visible content before that list). Trailing sibling content after the inner list is preserved and merged into the flattened item.
    - During flattening we merge marker metadata from parent/child lists, honour `_literalList` so synthetic lists keep their numbering, and fix tight/loose states directly using `_literalTight`, `_literalLastLine`, token `map` data (when available), or list-level `_isLoose` as a fallback when maps are missing.
    - Independent flattening candidates are collected from right to left and applied with one token-array rebuild per nesting round. Ancestors of an edited candidate are deferred until the next round so close-index maps remain valid without reverting to one full scan per sibling list.
@@ -84,7 +85,7 @@
 
 - `types-utility.js` wraps every interaction with `listTypes.json`. Do **not** access the JSON directly from other phases.
 - `listTypes.json` uses schema version 1 and is validated at module initialization. Each type declares exactly one human-editable source (`numeric: true`, explicit `symbols`, or a continuous Unicode `range`), plus its pattern group. Native HTML types declare `htmlType`; overlapping list-wide sequences opt in with `contextSequence: true`. See `docs/list-types-schema.md`.
-- Marker detection caches in `types-utility.js` are module-scoped and immutable after init: `PATTERN_GROUP_MAP`, `_symbolBasedTypes`, `_rangeBasedTypes`, `_sortedSymbolTypes`, `_typeInfoByName`, `_CONTEXT_SEQUENCE_TYPES`, `_COMPILED_BY_NAME`, per-type `symbolIndexMap`, and `_FLATTENED_PATTERNS_BY_LEAD`. `detectMarkerType` first narrows candidates by leading code point, then tests only the relevant compiled regex subset.
+- Marker detection caches in `types-utility.js` are module-scoped and immutable after init: `PATTERN_GROUP_MAP`, `COMPILED_TYPES`, `_TYPE_INFO_BY_NAME`, `_UPPER_ROMAN_TYPE`, `_CONTEXT_SEQUENCE_TYPES`, `_CONTEXT_SEQUENCE_SYMBOLS`, `_COMPILED_BY_NAME`, per-type `symbolIndexMap`, and `_FLATTENED_PATTERNS_BY_LEAD`. The flattened matcher preserves symbol-table-before-range priority without retaining duplicate partition arrays. `detectSequencePattern` rejects non-contextual first markers before allocating whole-list arrays and keeps a raw-marker array only for Roman candidates; `detectMarkerType` then narrows candidates by leading code point and tests only the relevant compiled regex subset.
 - For repeated ambiguous context-sequence markers, prefer the sequence where the repeated symbol occurs earliest (`ア` selects gojuon; `イ` selects iroha); type order is the final tiebreaker. Native Latin span symbols continue after `z` as `aa`, while finite custom ranges stop at their declared endpoint.
 - Custom markers (circled digits, kana, etc.) omit the `type` attribute, emit `role="list"`, and optionally `style="list-style: none;"` when `hasListStyleNone` is enabled.
 - `alwaysMarkerSpan` also forces `role="list"` / optional `list-style: none` handling even for standard marker types unless `useCounterStyle` is enabled.
@@ -106,7 +107,7 @@
 - `descriptionListAttrs` controls `**Term** {.attrs}` and trailing DL attrs:
   - `'delegate'` (default): keep raw attr blocks for `markdown-it-attrs` to parse/filter; fail fast when DL attrs are used without `markdown-it-attrs`.
   - `'parse'`: legacy built-in parser.
-  - `false`: do not treat term-line attrs as DL syntax.
+  - `false`: do not treat term-line attrs as DL syntax and do not run the post-attrs DL migration. Any remaining attr syntax follows the active parser's normal nearest-block behavior.
 - Legacy inline attribute parsing for `descriptionListAttrs: 'parse'` accepts:
   - `.class` / `#id`
   - boolean attrs (`{foo}`)
@@ -115,6 +116,7 @@
 - A trailing attr-only line at the end of description content is treated as list-level attrs and moved to `<dl>` (markdown-it-attrs compatible behavior).
 - Attr-like braces are treated as description text only when the active parser chain does not parse them as attributes. Note: with `markdown-it-attrs`, forms like `{foo}` may be interpreted as boolean attributes.
 - Generated `dl/dt/dd/div/p` tokens inherit `map` from the source list/paragraph tokens when available so source-line behavior remains consistent.
+- Post-inline DL attribute migration processes inner and later description lists first. Its temporary metadata keeps relative offsets plus token references; consumed carrier ranges are recorded and removed with one in-place compaction so nested attributes cannot move onto the parent `<dl>` and dense sibling lists do not trigger repeated array shifts.
 - Rendering uses markdown-it's default renderer; any needed attributes must be set on tokens (no custom renderer overrides).
 - `descriptionListDivClass` is normalised with `trim()`. Empty/whitespace-only values do not emit a `class` attribute.
 
@@ -125,7 +127,7 @@
 ## Debugging Tips
 
 - Use `node debug/dump_tokens.mjs <testfile> <index>` or `node debug/dump_listinfos.mjs <testfile> <index>` when you need to inspect tokens or Phase 1 `listInfo` output.
-- Literal nested list normalisation emits `_literalList`, `_literalTight`, `_literalLastLine`, and `_convertedFromFlatten`. When diagnosing tight/loose or merge issues, print those flags to confirm whether the normaliser created or altered a list.
+- Literal nested list normalisation emits `_literalList`, `_literalTight`, and `_literalLastLine`. When diagnosing tight/loose or merge issues, print those flags to confirm whether the normaliser created or altered a list.
 - Useful flags on list and list-item tokens: `_markerInfo`, `_shouldConvert`, `_isLoose`, `_firstParagraphIsLoose`, `_parentIsLoose`.
 
 ## Caveats / Known Constraints
@@ -136,7 +138,7 @@
 - When `token.map` is unavailable, flattened `- 1.` lists cannot detect blank lines between items, so tight/loose output may differ from mapful runs.
 - Token metadata is attached to list tokens; if you clone or replace tokens, copy `_markerInfo`, `_shouldConvert`, `_isLoose`, and `_parentIsLoose` as needed.
 - Flattening will **not** trigger when a parent `li` has visible text before the nested list. When debugging a case that still shows `<ul>` wrappers, confirm that the outer `li` has no inline content or paragraphs ahead of the literal child list.
-- The plugin intentionally fails fast if registered twice on the same `markdown-it` instance; do not stack multiple `.use(mditNumberingUl, ...)` calls on one instance.
+- The plugin intentionally fails fast if registered twice on the same `markdown-it` instance; do not stack multiple `.use(mditNumberingUl, ...)` calls on one instance. The installation sentinel is set only after validation and rule registration succeed, so an invalid first setup may be corrected and retried on the same instance.
 - The debug scripts are ES modules (`node debug/...mjs`). Run them with `node` (>=18) or via `npm` scripts to avoid `require`-related errors.
 - Runtime currently relies on JSON import attributes (`import ... with { type: 'json' }`). Consumer environments must support this syntax (modern Node / compatible bundlers).
 - Phase 3 normalizes direct `li[value]` attributes while traversing the token stream for list attributes, avoiding a separate full-stream or per-list-subtree pass.

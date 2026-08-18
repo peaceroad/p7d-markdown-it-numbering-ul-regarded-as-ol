@@ -51,6 +51,8 @@ Use `symbols` when values are irregular, finite, non-contiguous, or culturally d
 }
 ```
 
+Each `symbols` entry is literal marker text. Do not add regular-expression escaping; the runtime escapes entries while compiling the matcher.
+
 ### Unicode range example
 
 Use `range` only when every code point from the first character through the last character belongs to the same sequence:

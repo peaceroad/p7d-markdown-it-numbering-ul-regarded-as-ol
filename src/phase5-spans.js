@@ -1,7 +1,7 @@
 // Phase 5: Span Generation
 // Convert markers to span for custom markers and alwaysMarkerSpan mode
 
-import { getTypeAttributes, getSymbolForNumber } from './types-utility.js'
+import { getSymbolForNumber, usesNativeListMarker } from './types-utility.js'
 
 /**
  * Generate marker spans
@@ -14,6 +14,7 @@ export function generateSpans(tokens, opt) {
   }
   const spanClass = opt.markerSpanClass || 'li-num'
   const contexts = []
+  const contextsByItemLevel = []
 
   // Track only lists that actually need marker spans. This replaces one full
   // subtree scan per ordered list with a single token-stream traversal.
@@ -22,16 +23,17 @@ export function generateSpans(tokens, opt) {
 
     if (token.type === 'ordered_list_open' && token._markerInfo) {
       const markerInfo = token._markerInfo
-      const firstMarker = markerInfo.markers[0]
-      if (opt.alwaysMarkerSpan || !getTypeAttributes(markerInfo.type, firstMarker, opt).type) {
-        contexts.push({
+      if (opt.alwaysMarkerSpan || !usesNativeListMarker(markerInfo.type)) {
+        const context = {
           level: token.level || 0,
           markers: markerInfo.markers,
           markerInfo,
           markerIndex: 0,
           inListItem: false,
           inlineFound: false
-        })
+        }
+        contexts.push(context)
+        contextsByItemLevel[context.level + 1] = context
       }
       continue
     }
@@ -39,6 +41,7 @@ export function generateSpans(tokens, opt) {
     if (token.type === 'ordered_list_close') {
       const context = contexts[contexts.length - 1]
       if (context && context.level === (token.level || 0)) {
+        contextsByItemLevel[context.level + 1] = undefined
         contexts.pop()
       }
       continue
@@ -49,7 +52,7 @@ export function generateSpans(tokens, opt) {
     }
 
     if (token.type === 'list_item_open') {
-      const context = findContextForListItem(contexts, token.level)
+      const context = contextsByItemLevel[token.level]
       if (context && context.markerIndex < context.markers.length) {
         context.inListItem = true
         context.inlineFound = false
@@ -78,7 +81,7 @@ export function generateSpans(tokens, opt) {
     }
 
     if (token.type === 'list_item_close') {
-      const context = findContextForListItem(contexts, token.level)
+      const context = contextsByItemLevel[token.level]
       if (context && context.inListItem) {
         context.inListItem = false
         context.markerIndex++
@@ -87,25 +90,10 @@ export function generateSpans(tokens, opt) {
   }
 }
 
-function findContextForListItem(contexts, itemLevel) {
-  for (let i = contexts.length - 1; i >= 0; i--) {
-    if (contexts[i].level + 1 === itemLevel) {
-      return contexts[i]
-    }
-  }
-  return null
-}
-
 function addMarkerSpanToInline(token, marker, markerInfo, opt, spanClass) {
   if (!marker) {
     return
   }
-  const TokenClass = token.constructor
-  const spanOpen = new TokenClass('span_open', 'span', 1)
-  spanOpen.attrSet('class', spanClass)
-  spanOpen.attrSet('aria-hidden', 'true')
-
-  const text = new TokenClass('text', '', 0)
   let markerContent = marker.marker || ''
 
   if (marker.number !== undefined && markerInfo.type) {
@@ -122,6 +110,13 @@ function addMarkerSpanToInline(token, marker, markerInfo, opt, spanClass) {
   if (!opt.alwaysMarkerSpan && marker.suffix && markerContent.endsWith(marker.suffix)) {
     markerContent = markerContent.slice(0, -marker.suffix.length)
   }
+
+  const TokenClass = token.constructor
+  const spanOpen = new TokenClass('span_open', 'span', 1)
+  spanOpen.attrSet('class', spanClass)
+  spanOpen.attrSet('aria-hidden', 'true')
+
+  const text = new TokenClass('text', '', 0)
   text.content = markerContent
 
   const spanClose = new TokenClass('span_close', 'span', -1)

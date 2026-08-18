@@ -95,3 +95,25 @@ export function buildListCloseIndexMap(tokens) {
 
   return { listCloseByOpen, listItemCloseByOpen }
 }
+
+/**
+ * Return whether every marker originally represents number 1.
+ * @param {Array} markers - Marker metadata array
+ * @param {boolean} useDetectedNumberFallback - Fall back to `number` when
+ * `originalNumber` is unavailable
+ * @returns {boolean}
+ */
+export function allMarkerNumbersAreOne(markers, useDetectedNumberFallback = false) {
+  if (!Array.isArray(markers) || markers.length === 0) {
+    return false
+  }
+  for (const marker of markers) {
+    const value = typeof marker?.originalNumber === 'number'
+      ? marker.originalNumber
+      : (useDetectedNumberFallback ? marker?.number : undefined)
+    if (value !== 1) {
+      return false
+    }
+  }
+  return true
+}

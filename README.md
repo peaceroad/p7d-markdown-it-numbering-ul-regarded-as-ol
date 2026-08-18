@@ -119,7 +119,7 @@ Note: Text descriptions are wrapped in `<p>` elements; additional paragraphs and
 - `descriptionList` (boolean) — Enable conversion of `**Term**` list patterns into `<dl>` description lists.
 - `descriptionListWithDiv` (boolean) — Wrap `<dt>/<dd>` pairs in a `<div>` when enabled. This option also enables description-list conversion even when `descriptionList` is `false`.
 - `descriptionListDivClass` (string) — Class applied to the wrapper `<div>` when `descriptionListWithDiv` is enabled (empty string disables the class).
-- `descriptionListAttrs` (`'delegate' | 'parse' | false`) — Controls description-list attr handling. Default is `'delegate'`, which keeps raw attr blocks for `markdown-it-attrs` to parse/filter (including `allowedAttributes` / `allowedAttributeValues`) and fails fast if description-list attrs are used without `markdown-it-attrs`. Use `'parse'` for the legacy built-in parser, or `false` to disable special description-list attrs.
+- `descriptionListAttrs` (`'delegate' | 'parse' | false`) — Controls description-list attr handling. Default is `'delegate'`, which keeps raw attr blocks for `markdown-it-attrs` to parse/filter (including `allowedAttributes` / `allowedAttributeValues`) and fails fast if description-list attrs are used without `markdown-it-attrs`. Use `'parse'` for the legacy built-in parser. Use `false` to disable special description-list attrs and their post-attrs migration; any remaining attr syntax follows the active parser's normal nearest-block behavior.
 
 ## Examples: Ordered Lists
 

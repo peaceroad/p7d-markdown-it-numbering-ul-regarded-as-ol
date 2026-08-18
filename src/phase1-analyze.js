@@ -1,7 +1,7 @@
 // Phase 1: List Structure Analysis and Marker Detection
 // Analyze only, no token conversion
 import { detectMarkerType, detectMarkerTypeWithContext, detectSequencePattern } from './types-utility.js'
-import { buildListCloseIndexMap, findMatchingClose } from './list-helpers.js'
+import { allMarkerNumbersAreOne, buildListCloseIndexMap, findMatchingClose } from './list-helpers.js'
 
 /**
  * Collect list information from token array
@@ -24,13 +24,11 @@ export function analyzeListStructure(tokens) {
 
     if (token.type === 'bullet_list_open' || token.type === 'ordered_list_open') {
       const listInfo = analyzeList(tokens, i, closeMap)
-      if (listInfo) {
-        listInfos.push(listInfo)
-        
-        // Recursively collect nested lists
-        collectNestedLists(listInfo, listInfos)
-        i = listInfo.endIndex
-      }
+      listInfos.push(listInfo)
+
+      // Recursively collect nested lists
+      collectNestedLists(listInfo, listInfos)
+      i = listInfo.endIndex
     }
   }
   
@@ -61,10 +59,6 @@ function analyzeList(tokens, startIndex, closeMap) {
   const listToken = tokens[startIndex]
   const endIndex = findListEnd(tokens, startIndex, closeMap)
   
-  if (endIndex === -1) {
-    return null
-  }
-  
   const level = listToken.level || 0
   const originalType = listToken.type
   const items = analyzeListItems(tokens, startIndex, endIndex, closeMap)
@@ -87,8 +81,7 @@ function analyzeList(tokens, startIndex, closeMap) {
   
   // Conversion decision (only consider for bullet_list)
   // Convert even loose lists if markers are consistent
-  const shouldConvert = originalType === 'bullet_list_open' && 
-                        shouldConvertToOrdered(originalType, markerInfo)
+  const shouldConvert = originalType === 'bullet_list_open' && !!markerInfo?.isConsistent
 
   if (markerInfo) {
     listToken._markerInfo = markerInfo
@@ -302,45 +295,14 @@ function extractMarkerInfo(tokens, startIndex, endIndex) {
   
   const firstType = markers[0].type
   const allSameType = markers.every(m => m.type === firstType)
-  const literalNumbers = markers.map(m => (typeof m.originalNumber === 'number' ? m.originalNumber : undefined))
-  const hasLiteralNumbers = literalNumbers.length === markers.length && literalNumbers.every(n => typeof n === 'number')
-  let allNumbersIdentical = false
-  if (hasLiteralNumbers) {
-    const firstLiteral = literalNumbers[0]
-    if (literalNumbers.every(n => n === firstLiteral) && firstLiteral === 1) {
-      allNumbersIdentical = true
-    }
-  }
-  
+
   return {
     markers,
     type: firstType,
     isConsistent: allSameType,
     count: markers.length,
-    allNumbersIdentical
+    allNumbersIdentical: allMarkerNumbersAreOne(markers)
   }
-}
-
-/**
- * Determine if should convert to ordered list
- */
-function shouldConvertToOrdered(originalType, markerInfo) {
-  // No conversion needed if already ordered_list
-  if (originalType === 'ordered_list_open') {
-    return false
-  }
-  
-  // Don't convert if no markers
-  if (!markerInfo || markerInfo.count === 0) {
-    return false
-  }
-  
-  // Don't convert if markers are inconsistent
-  if (!markerInfo.isConsistent) {
-    return false
-  }
-  
-  return true
 }
 
 /**
@@ -348,14 +310,14 @@ function shouldConvertToOrdered(originalType, markerInfo) {
  * In markdown-it, lists separated by blank lines have paragraphs in each list_item
  * For tight lists, paragraph_open.hidden === true
  */
-function detectLooseList(tokens, startIndex, endIndex, items = null) {
+function detectLooseList(tokens, startIndex, endIndex, items) {
   const listLevel = tokens[startIndex]?.level || 0
   const paragraphLevel = listLevel + 2
   for (let i = startIndex + 1; i < endIndex; i++) {
     const token = tokens[i]
     // Loose list if paragraph_open exists and is not hidden
     if (token.type === 'paragraph_open' && token.level === paragraphLevel && !token.hidden) {
-      if (items && items.length === 1 && isTightSingleItem(tokens, items[0])) {
+      if (items.length === 1 && isTightSingleItem(tokens, items[0])) {
         continue
       }
       return true
@@ -391,7 +353,7 @@ function isTightSingleItem(tokens, item) {
 }
 
 function hideFirstParagraphsForTightList(tokens, items, level) {
-  if (!Array.isArray(items) || level !== 0) {
+  if (level !== 0) {
     return
   }
   for (const item of items) {

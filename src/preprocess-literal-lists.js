@@ -1,7 +1,7 @@
 // Normalize literal ordered-list lines that markdown-it failed to parse
 // e.g. nested "2. Child" without preceding "- ".
 import { detectMarkerType } from './types-utility.js'
-import { findMatchingClose, findListItemEnd } from './list-helpers.js'
+import { allMarkerNumbersAreOne, findMatchingClose, findListItemEnd } from './list-helpers.js'
 
 // markdown-it treats indent >= marker width + 4 as code blocks inside list items.
 const MAX_LITERAL_INLINE_INDENT = 3
@@ -283,8 +283,8 @@ export function normalizeLiteralOrderedLists(tokens, opt, state = null) {
         listItemClose += delta
 
         let mergeDelta = 0
-        for (const info of literalListPositions) {
-          const absoluteIdx = j + info.relativeIndex
+        for (const relativeIndex of literalListPositions) {
+          const absoluteIdx = j + relativeIndex
           mergeDelta += mergeFollowingLists(tokens, absoluteIdx)
         }
         listItemClose += mergeDelta
@@ -519,7 +519,7 @@ function buildReplacementTokens(segments, listItemLevel, TokenClass, paragraphOp
       for (const listNode of segment.lists) {
         const relativeIndex = tokens.length
         tokens.push(...buildListTokens(listNode, listItemLevel + 1, TokenClass))
-        literalListPositions.push({ relativeIndex })
+        literalListPositions.push(relativeIndex)
       }
       templateUsed = true
     }
@@ -588,40 +588,27 @@ function buildListTokens(listNode, listLevel, TokenClass) {
   if (listMap) {
     listOpen.map = listMap.slice()
   }
-  if (Array.isArray(listNode.items) && listNode.items.length > 0) {
-    const markers = listNode.items
-      .map(item => {
-        if (!item.markerInfo) {
-          return null
-        }
-        const marker = { ...item.markerInfo }
-        if (typeof marker.originalNumber !== 'number' && typeof marker.number === 'number') {
-          marker.originalNumber = marker.number
-        }
-        return marker
-      })
-      .filter(Boolean)
+  if (listNode.items.length > 0) {
+    const markers = []
+    for (const item of listNode.items) {
+      if (!item.markerInfo) {
+        break
+      }
+      const marker = { ...item.markerInfo }
+      if (typeof marker.originalNumber !== 'number' && typeof marker.number === 'number') {
+        marker.originalNumber = marker.number
+      }
+      markers.push(marker)
+    }
     if (markers.length === listNode.items.length) {
       const firstType = markers[0].type
       const isConsistent = markers.every(marker => marker.type === firstType)
-      const literalNumbers = markers.map(marker =>
-        typeof marker.originalNumber === 'number' ? marker.originalNumber : marker.number
-      )
-      const hasLiteralNumbers = literalNumbers.length === markers.length &&
-        literalNumbers.every(value => typeof value === 'number')
-      let allNumbersIdentical = false
-      if (hasLiteralNumbers) {
-        const firstLiteral = literalNumbers[0]
-        if (literalNumbers.every(value => value === firstLiteral) && firstLiteral === 1) {
-          allNumbersIdentical = true
-        }
-      }
       listOpen._literalMarkerInfo = {
         markers,
         type: firstType,
         isConsistent,
         count: markers.length,
-        allNumbersIdentical
+        allNumbersIdentical: allMarkerNumbersAreOne(markers, true)
       }
     }
   }
@@ -697,7 +684,7 @@ function buildListItemTokens(item, listLevel, TokenClass, parentListIsLoose = fa
   }
   tokens.push(pClose)
 
-  if (item.children && item.children.length > 0) {
+  if (item.children.length > 0) {
     for (const childList of item.children) {
       tokens.push(...buildListTokens(childList, itemLevel + 1, TokenClass))
     }
@@ -761,9 +748,13 @@ function mergeFollowingLists(tokens, listOpenIndex) {
     }
     const nextIsLiteral = !!nextToken._literalList
     const innerTokens = tokens.slice(listCloseIndex + 2, nextClose)
-    const removeCount = nextClose - (listCloseIndex + 1) + 1
-    tokens.splice(listCloseIndex + 1, removeCount)
-    tokens.splice(listCloseIndex, 0, ...innerTokens)
+    const currentListClose = tokens[listCloseIndex]
+    tokens.splice(
+      listCloseIndex,
+      nextClose - listCloseIndex + 1,
+      ...innerTokens,
+      currentListClose
+    )
 
     listCloseIndex = listCloseIndex + innerTokens.length
     totalDelta -= 2

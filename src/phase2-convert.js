@@ -1,21 +1,26 @@
 // Phase 2: Token Conversion
 // Convert bullet_list to ordered_list based on Phase1 analysis, simplify nesting in default mode
 
-import { buildListCloseIndexMap, findMatchingClose } from './list-helpers.js'
+import { allMarkerNumbersAreOne, buildListCloseIndexMap, findMatchingClose } from './list-helpers.js'
 
 /**
  * Convert tokens based on list information
  * @param {Array} tokens - Token array
  * @param {Array} listInfos - List information analyzed in Phase1
  * @param {Object} opt - Options
+ * @returns {boolean} Whether the analyzed stream contains an ordered list
  */
 export function convertLists(tokens, listInfos, opt) {
   // Convert bullet_list to ordered_list
   // listInfos already collected in depth-first order in Phase 1, no sorting needed
   let hasBulletLists = false
+  let hasOrderedList = false
   for (const listInfo of listInfos) {
     if (!hasBulletLists && listInfo.originalType === 'bullet_list_open') {
       hasBulletLists = true
+    }
+    if (!hasOrderedList && (listInfo.originalType === 'ordered_list_open' || listInfo.shouldConvert)) {
+      hasOrderedList = true
     }
     if (listInfo.shouldConvert) {
       convertBulletToOrdered(tokens, listInfo)
@@ -27,6 +32,7 @@ export function convertLists(tokens, listInfos, opt) {
   if (!opt.unremoveUlNest && hasBulletLists && hasSimplifiableBulletStructure(tokens)) {
     simplifyNestedBulletLists(tokens)
   }
+  return hasOrderedList
 }
 
 function hasSimplifiableBulletStructure(tokens) {
@@ -226,7 +232,7 @@ function simplifyNestedBulletLists(tokens) {
       
       while (idx < listCloseIdx) {
         if (tokens[idx].type === 'list_item_open') {
-	          const itemCloseIdx = resolveListItemClose(tokens, idx, listItemCloseByOpen)
+          const itemCloseIdx = resolveListItemClose(tokens, idx, listItemCloseByOpen)
           if (itemCloseIdx === -1) {
             allItemsHaveDirectInnerList = false
             break
@@ -235,12 +241,10 @@ function simplifyNestedBulletLists(tokens) {
                   
           // Find inner list within list_item
           let innerListOpen = -1
-          let innerListType = null
           let innerListCloseIdx = -1
           for (let j = idx + 1; j < itemCloseIdx; j++) {
             if (tokens[j].type === 'bullet_list_open' || tokens[j].type === 'ordered_list_open') {
-              const candidateType = tokens[j].type
-	              const candidateClose = resolveListClose(tokens, j, listCloseByOpen)
+              const candidateClose = resolveListClose(tokens, j, listCloseByOpen)
               if (tokens[j]._literalList) {
                 if (candidateClose === -1) {
                   break
@@ -249,21 +253,17 @@ function simplifyNestedBulletLists(tokens) {
                 continue
               }
               innerListOpen = j
-              innerListType = candidateType
               innerListCloseIdx = candidateClose
               break
             }
           }
           
-          if (innerListOpen === -1 || innerListOpen !== idx + 1) {
-            // Flattening requires every list item to contain only one direct child list.
+          if (innerListOpen !== idx + 1 || tokens[innerListOpen].type !== 'ordered_list_open') {
+            // Flattening requires every list item to begin with an ordered list.
             allItemsHaveDirectInnerList = false
             break
           }
 
-	          if (innerListCloseIdx === -1) {
-	            innerListCloseIdx = resolveListClose(tokens, innerListOpen, listCloseByOpen)
-          }
           if (innerListCloseIdx === -1) {
             allItemsHaveDirectInnerList = false
             break
@@ -275,24 +275,17 @@ function simplifyNestedBulletLists(tokens) {
           const literalNumber = extractFirstListItemNumber(tokens, innerListOpen, innerListCloseIdx)
           
           const innerListMarkerInfo = tokens[innerListOpen]?._markerInfo
-          const isSimpleMarkerParagraph =
-            innerListOpen - (idx + 1) === 3 &&
-            tokens[idx + 1]?.type === 'paragraph_open' &&
-            tokens[idx + 2]?.type === 'inline' &&
-            tokens[idx + 3]?.type === 'paragraph_close'
 
           itemIndices.push({
             outerItemOpen: idx,
             outerItemClose: itemCloseIdx,
             innerListOpen: innerListOpen,
             innerListClose: innerListCloseIdx,
-            innerListType: innerListType,
             hasExtraContent: hasExtraContent,
             extraContentStart: innerListCloseIdx + 1,
             extraContentEnd: itemCloseIdx,
             innerListMarkerInfo,
-            literalNumber,
-            flattenFirstParagraph: isSimpleMarkerParagraph
+            literalNumber
           })
          
           idx = itemCloseIdx + 1
@@ -301,49 +294,16 @@ function simplifyNestedBulletLists(tokens) {
         }
       }
       
-      // Check if outer ul is convertible (has markers)
       const outerListToken = tokens[i]
-      const outerShouldConvert = !!outerListToken?._shouldConvert
-      const outerMarkerInfo = outerListToken?._markerInfo || null
+      const outerMarkerInfo = outerListToken._markerInfo || null
 
-      if (outerShouldConvert) {
-        for (const flattenedItem of itemIndices) {
-          const closeIdx = flattenedItem.innerListOpen - 1
-          const inlineIdx = closeIdx - 1
-          const openIdx = closeIdx - 2
-          if (openIdx >= flattenedItem.outerItemOpen + 1) {
-            const paraOpen = tokens[openIdx]
-            const inlineToken = tokens[inlineIdx]
-            const paraClose = tokens[closeIdx]
-            if (paraOpen?.type === 'paragraph_open' &&
-                inlineToken?.type === 'inline' &&
-                paraClose?.type === 'paragraph_close') {
-              const innerListToken = tokens[flattenedItem.innerListOpen]
-              if (innerListToken) {
-                innerListToken._convertedFromFlatten = true
-              }
-            }
-          }
-        }
-      }
-      
       // Simplification conditions:
       // 1. Every list_item has a nested list (the classic `- 1.` pattern)
       // 2. That nested list appears as the very first child (no preceding paragraph text)
       //    This prevents flattening normal `* Parent` lists that intentionally nest an ordered list.
       const shouldSimplify = allItemsHaveDirectInnerList && itemIndices.length > 0
       
-      if (shouldSimplify && itemIndices.length > 0) {
-        const allSameType = itemIndices.every(item => item.innerListType === itemIndices[0].innerListType)
-        const firstInnerType = itemIndices[0].innerListType
-        if (firstInnerType !== 'ordered_list_open') {
-          continue
-        }
-        // Don't simplify if inner lists are mixed types
-        if (!allSameType) {
-          continue
-        }
-        
+      if (shouldSimplify) {
         // Merge marker info from each inner list
         const allMarkers = []
         
@@ -355,11 +315,6 @@ function simplifyNestedBulletLists(tokens) {
         for (const item of itemIndices) {
           const innerListToken = tokens[item.innerListOpen]
           
-          // If went through Phase2 convertBulletToOrdered
-          if (innerListToken._literalList) {
-            continue
-          }
-
           if (innerListToken._markerInfo && innerListToken._markerInfo.markers) {
             allMarkers.push(...innerListToken._markerInfo.markers)
           } 
@@ -403,39 +358,18 @@ function simplifyNestedBulletLists(tokens) {
           }
         }
         
-        // If outer ul is convertible, convert inner list to ordered_list
-        // (Don't limit to bullet_list as inner list might already be ordered_list)
-        if (outerShouldConvert) {
-          if (firstListToken.type === 'bullet_list_open') {
-            firstListToken.type = 'ordered_list_open'
-            firstListToken.tag = 'ol'
-            firstListToken._convertedFromBullet = true
-          }
-          // If already ordered_list, use as is (already converted)
-        }
-        
         replacementTokens.push(firstListToken)
         
         // Merge and save marker info
         if (allMarkers.length > 0) {
           normalizeParentMarkers(allMarkers, itemIndices)
           const firstMarkerType = allMarkers[0]?.type
-          const literalNumbers = allMarkers.map(m => (typeof m.originalNumber === 'number' ? m.originalNumber : undefined))
-          const hasLiteralNumbers = literalNumbers.length === allMarkers.length &&
-            literalNumbers.every(n => typeof n === 'number')
-          let allNumbersIdentical = false
-          if (hasLiteralNumbers) {
-            const firstLiteral = literalNumbers[0]
-            if (literalNumbers.every(n => n === firstLiteral) && firstLiteral === 1) {
-              allNumbersIdentical = true
-            }
-          }
           firstListToken._markerInfo = {
             markers: allMarkers,
             type: firstMarkerType,
             isConsistent: allMarkers.every(m => m.type === firstMarkerType),
             count: allMarkers.length,
-            allNumbersIdentical
+            allNumbersIdentical: allMarkerNumbersAreOne(allMarkers)
           }
           const firstNumber = allMarkers[0]?.originalNumber ?? allMarkers[0]?.number
           if (typeof firstNumber === 'number' && firstNumber !== 1) {
@@ -622,7 +556,7 @@ function simplifyNestedBulletLists(tokens) {
           const innerListItemOpen = parentRange.open
           const innerListItemClose = parentRange.close
           
-          if (innerListItemOpen !== -1 && innerListItemClose !== -1) {
+          if (innerListItemClose !== -1) {
             // Add list_item_open (use original token to preserve info)
             // Note: value attribute is added in Phase3 (not during simplification)
             replacementTokens.push(tokens[innerListItemOpen])
@@ -679,7 +613,6 @@ function simplifyNestedBulletLists(tokens) {
             // Copy tokens in inner list item (exclude nested list paragraphs)
             let nestedListDepth = 0
             let firstParagraphInItem = true // Track first paragraph in each list_item
-            let shouldFlattenParagraph = !!item.flattenFirstParagraph
             for (let j = innerListItemOpen + 1; j < innerListItemClose; j++) {
               const tokenToPush = tokens[j]
               
@@ -704,11 +637,7 @@ function simplifyNestedBulletLists(tokens) {
                   // Process first paragraph
                   if (firstParagraphInItem) {
                     // If tight list (shouldBeLoose = false), hide first paragraph
-                    if (shouldFlattenParagraph) {
-                      tokenToPush.hidden = true
-                      tokenToPush._literalTight = true
-                      shouldFlattenParagraph = false
-                    } else if (!tokenToPush._literalTight) {
+                    if (!tokenToPush._literalTight) {
                       tokenToPush.hidden = !shouldBeLoose
                     }
                     firstParagraphInItem = false
@@ -799,15 +728,6 @@ function simplifyNestedBulletLists(tokens) {
         // Add last inner list's close token
         const lastItem = itemIndices[itemIndices.length - 1]
         const lastListCloseToken = tokens[lastItem.innerListClose]
-        
-        // If outer ul is convertible, also convert close token
-        if (outerShouldConvert) {
-          if (lastListCloseToken.type === 'bullet_list_close') {
-            lastListCloseToken.type = 'ordered_list_close'
-            lastListCloseToken.tag = 'ol'
-          }
-          // If already ordered_list_close, use as is
-        }
         
         replacementTokens.push(lastListCloseToken)
         
@@ -907,11 +827,8 @@ function collectListItemRanges(tokens, listOpenIdx, listCloseIdx, listItemCloseB
 }
 
 function buildNestedListTokens(tokens, childRanges, innerListOpenIdx, innerListCloseIdx, levelShift, markerStartIndex, markerInfo) {
-  if (!Array.isArray(childRanges) || childRanges.length === 0) {
-    return []
-  }
   const nestedTokens = []
-  const nestedOpen = cloneToken(tokens[innerListOpenIdx], { levelShift })
+  const nestedOpen = cloneToken(tokens[innerListOpenIdx], levelShift)
   const markerInfoSlice = createMarkerInfoSlice(markerInfo, markerStartIndex)
   if (markerInfoSlice) {
     nestedOpen._markerInfo = markerInfoSlice
@@ -924,16 +841,15 @@ function buildNestedListTokens(tokens, childRanges, innerListOpenIdx, innerListC
   nestedTokens.push(nestedOpen)
   for (const range of childRanges) {
     for (let i = range.open; i <= range.close; i++) {
-      nestedTokens.push(cloneToken(tokens[i], { levelShift }))
+      nestedTokens.push(cloneToken(tokens[i], levelShift))
     }
   }
-  const nestedClose = cloneToken(tokens[innerListCloseIdx], { levelShift })
+  const nestedClose = cloneToken(tokens[innerListCloseIdx], levelShift)
   nestedTokens.push(nestedClose)
   return nestedTokens
 }
 
-function cloneToken(token, options = {}) {
-  const { levelShift = 0 } = options
+function cloneToken(token, levelShift = 0) {
   const TokenClass = token.constructor
   const cloned = new TokenClass(token.type, token.tag, token.nesting)
   cloned.attrs = token.attrs ? token.attrs.map(([name, value]) => [name, value]) : null
@@ -947,7 +863,7 @@ function cloneToken(token, options = {}) {
   cloned.hidden = token.hidden
   if (Array.isArray(token.children)) {
     cloned.children = token.children.length > 0
-      ? token.children.map(child => cloneToken(child, { levelShift }))
+      ? token.children.map(child => cloneToken(child, levelShift))
       : []
   } else {
     cloned.children = token.children ?? null
@@ -982,23 +898,18 @@ function createMarkerInfoSlice(markerInfo, startIndex) {
   if (!markerInfo || !Array.isArray(markerInfo.markers)) {
     return null
   }
-  const markers = markerInfo.markers.slice(startIndex)
-  if (markers.length === 0) {
+  const markerCount = markerInfo.markers.length - startIndex
+  if (markerCount <= 0) {
     return null
   }
-  const clonedMarkers = markers.map(marker => ({ ...marker }))
-  const literalNumbers = clonedMarkers.map(m => (typeof m.originalNumber === 'number' ? m.originalNumber : m.number))
-  let allNumbersIdentical = false
-  if (literalNumbers.length === clonedMarkers.length && literalNumbers.every(n => typeof n === 'number')) {
-    const firstNumber = literalNumbers[0]
-    if (literalNumbers.every(n => n === firstNumber) && firstNumber === 1) {
-      allNumbersIdentical = true
-    }
+  const clonedMarkers = new Array(markerCount)
+  for (let i = 0; i < markerCount; i++) {
+    clonedMarkers[i] = { ...markerInfo.markers[startIndex + i] }
   }
   const slicedInfo = { ...markerInfo }
   slicedInfo.markers = clonedMarkers
   slicedInfo.count = clonedMarkers.length
-  slicedInfo.allNumbersIdentical = allNumbersIdentical
+  slicedInfo.allNumbersIdentical = allMarkerNumbersAreOne(clonedMarkers, true)
   return slicedInfo
 }
 
@@ -1026,19 +937,7 @@ function normalizeParentMarkers(allMarkers, itemIndices) {
   if (!Array.isArray(itemIndices) || itemIndices.length === 0) {
     return
   }
-  const literalNumbers = []
-  for (const item of itemIndices) {
-    literalNumbers.push(typeof item.literalNumber === 'number' ? item.literalNumber : null)
-  }
-  if (literalNumbers.some(n => n === null)) {
-    return
-  }
-  const firstNumber = literalNumbers[0]
-  const allSame = literalNumbers.every(n => n === firstNumber)
-  if (!allSame) {
-    return
-  }
-  if (firstNumber !== 1) {
+  if (!itemIndices.every(item => item.literalNumber === 1)) {
     return
   }
   for (let i = 0; i < itemIndices.length; i++) {
@@ -1046,8 +945,8 @@ function normalizeParentMarkers(allMarkers, itemIndices) {
     if (!marker) {
       continue
     }
-    const adjustedNumber = (firstNumber ?? 1) + i
-    marker.originalNumber = literalNumbers[i]
+    const adjustedNumber = i + 1
+    marker.originalNumber = 1
     marker.number = adjustedNumber
     const prefix = marker.prefix || ''
     const suffix = marker.suffix || ''

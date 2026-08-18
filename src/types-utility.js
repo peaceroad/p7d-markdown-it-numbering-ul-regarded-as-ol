@@ -91,40 +91,16 @@ validateListTypes(types)
 
 // Resolve top-level pattern groups once at module initialization.
 // Use `patternGroups` top-level key from `listTypes.json`.
-const PATTERN_GROUPS = Array.isArray(types.patternGroups) ? types.patternGroups : []
+const PATTERN_GROUPS = types.patternGroups
 
 // Map for O(1) name -> group lookup
-const PATTERN_GROUP_MAP = new Map((PATTERN_GROUPS || []).map(g => [g.name, g]))
+const PATTERN_GROUP_MAP = new Map(PATTERN_GROUPS.map(group => [group.name, group]))
 
 /**
  * Get pattern list by name.
- * Accepts a single name (string), an array of names, or a pattern-group-like object.
  */
 const getPatternsByName = (patternName) => {
-  if (!patternName) return []
-  // If caller passed the actual group object
-  if (typeof patternName === 'object' && Array.isArray(patternName.patterns)) {
-    return patternName.patterns
-  }
-
-  // If caller passed an array of group names, merge their patterns in order
-  if (Array.isArray(patternName)) {
-    const out = []
-    for (const name of patternName) {
-      if (typeof name !== 'string') continue
-      const g = PATTERN_GROUP_MAP.get(name)
-      if (g && Array.isArray(g.patterns)) out.push(...g.patterns)
-    }
-    return out
-  }
-
-  // Single name lookup (O(1) via map)
-  if (typeof patternName === 'string') {
-    const patternGroup = PATTERN_GROUP_MAP.get(patternName)
-    return Array.isArray(patternGroup?.patterns) ? patternGroup.patterns : []
-  }
-
-  return []
+  return PATTERN_GROUP_MAP.get(patternName).patterns
 }
 
 // Precompiled common regexes to avoid recreating them repeatedly
@@ -138,16 +114,14 @@ const PURE_PREFIX_REMOVAL_REGEX = /^[\(（]+/
 const _buildSuffixCharSets = () => {
   const all = new Set()
   const fullwidth = new Set()
-  const groups = PATTERN_GROUPS
-  if (groups.length > 0) {
-    for (const group of groups) {
-      if (!group || !Array.isArray(group.patterns)) continue
-      for (const p of group.patterns) {
-        if (!p || !p.suffix) continue
-        for (const ch of Array.from(p.suffix)) {
-          all.add(ch)
-          const cp = ch.codePointAt(0)
-          if (cp !== undefined && cp > 0xFF) fullwidth.add(ch)
+  for (const group of PATTERN_GROUPS) {
+    for (const pattern of group.patterns) {
+      if (!pattern.suffix) continue
+      for (const ch of pattern.suffix) {
+        all.add(ch)
+        const cp = ch.codePointAt(0)
+        if (cp !== undefined && cp > 0xFF) {
+          fullwidth.add(ch)
         }
       }
     }
@@ -165,48 +139,6 @@ const SUFFIX_CLASS_FOR_REGEX = SUFFIX_CHAR_CLASS.length > 0 ? `[${SUFFIX_CHAR_CL
 const MARKER_SUFFIX_SPACE_REGEX = new RegExp(`^([^\\s]+?${SUFFIX_CLASS_FOR_REGEX})\\s`)
 const MARKER_SUFFIX_NO_SPACE_REGEX = new RegExp(`^([^\\s]+?${SUFFIX_CLASS_FOR_REGEX})(?=[^\\s])`)
 const PURE_SUFFIXES_REMOVAL_REGEX = new RegExp(`${SUFFIX_CLASS_FOR_REGEX}+$`)
-
-// Cached type separation
-let _symbolBasedTypes = null
-let _rangeBasedTypes = null
-let _sortedSymbolTypes = null
-let _typeInfoByName = null
-
-const getTypeSeparation = () => {
-  if (_symbolBasedTypes === null) {
-    const allTypes = compiledTypes()
-    _symbolBasedTypes = []
-    _rangeBasedTypes = []
-    _typeInfoByName = new Map()
-    
-    // Create typeInfo lookup map
-    for (const type of types.types) {
-      _typeInfoByName.set(type.name, type)
-    }
-    
-    for (const compiledType of allTypes) {
-      const typeInfo = _typeInfoByName.get(compiledType.name)
-      if (typeInfo?.symbols) {
-        _symbolBasedTypes.push(compiledType)
-      } else {
-        _rangeBasedTypes.push(compiledType)
-      }
-    }
-    
-    // Sort symbol-based types to prioritize Roman numerals over Latin letters
-    _sortedSymbolTypes = [..._symbolBasedTypes].sort((a, b) => {
-      if (a.name.includes('roman') && b.name.includes('latin')) return -1
-      if (a.name.includes('latin') && b.name.includes('roman')) return 1
-      return 0
-    })
-  }
-  return { 
-    symbolBasedTypes: _symbolBasedTypes, 
-    rangeBasedTypes: _rangeBasedTypes,
-    sortedSymbolTypes: _sortedSymbolTypes,
-    typeInfoByName: _typeInfoByName
-  }
-}
 
 /**
  * Get start value from type info
@@ -239,21 +171,6 @@ const findSequenceStart = (pureSymbols, sequence, allSame) => {
 }
 
 /**
- * Check if array matches expected sequence from start
- * @param {Array<string>} actual - Actual symbols
- * @param {Array<string>} expected - Expected sequence
- * @returns {boolean} True if matches
- */
-const matchesSequence = (actual, expected) => {
-  for (let i = 0; i < actual.length; i++) {
-    if (actual[i] !== expected[i]) {
-      return false
-    }
-  }
-  return true
-}
-
-/**
  * Extract pure symbol by removing prefix and suffix
  * @param {string} marker - The marker with prefix/suffix
  * @param {string|null} prefix - The prefix to remove
@@ -261,8 +178,8 @@ const matchesSequence = (actual, expected) => {
  * @returns {string} Pure symbol without prefix/suffix
  */
 const extractPureSymbol = (marker, prefix, suffix) => {
-  let start = prefix ? prefix.length : 0
-  let end = suffix ? marker.length - suffix.length : marker.length
+  const start = prefix ? prefix.length : 0
+  const end = suffix ? marker.length - suffix.length : marker.length
   return marker.substring(start, end)
 }
 
@@ -277,21 +194,9 @@ const calculateNumber = (typeInfo, pureSymbol, compiled = null) => {
 
   if (typeInfo.symbols) {
     // Symbol-based types (katakana, roman numerals, etc.)
-    // Prefer a provided compiled object (with symbolIndexMap) to avoid map lookups.
-    if (compiled && compiled.symbolIndexMap) {
-      const idx = compiled.symbolIndexMap.get(pureSymbol)
-      return idx !== undefined ? idx + getStartValue(typeInfo) : undefined
-    }
-
-    // Fall back to looking up compiled map once (lazy) if compiled not provided
-    const compiledFallback = _COMPILED_BY_NAME.get(typeInfo.name)
-    if (compiledFallback && compiledFallback.symbolIndexMap) {
-      const idx = compiledFallback.symbolIndexMap.get(pureSymbol)
-      return idx !== undefined ? idx + getStartValue(typeInfo) : undefined
-    }
-
-    const symbolIndex = typeInfo.symbols.indexOf(pureSymbol)
-    return symbolIndex !== -1 ? symbolIndex + getStartValue(typeInfo) : undefined
+    const symbolIndexMap = compiled?.symbolIndexMap || _COMPILED_BY_NAME.get(typeInfo.name)?.symbolIndexMap
+    const symbolIndex = symbolIndexMap?.get(pureSymbol)
+    return symbolIndex !== undefined ? symbolIndex + getStartValue(typeInfo) : undefined
   } else if (typeInfo.numeric) {
     const numValue = parseInt(pureSymbol, 10)
     return Number.isNaN(numValue) ? undefined : numValue
@@ -307,33 +212,53 @@ const calculateNumber = (typeInfo, pureSymbol, compiled = null) => {
   return undefined
 }
 
+const extractSequenceMarker = (content) => {
+  const trimmed = content.trim()
+  let match = trimmed.match(MARKER_SUFFIX_SPACE_REGEX)
+  if (match) return match[1]
+
+  match = trimmed.match(MARKER_SUFFIX_NO_SPACE_REGEX)
+  if (match) return match[1]
+
+  match = trimmed.match(MARKER_FALLBACK_REGEX)
+  return match ? match[1] : trimmed
+}
+
+const extractSequencePureSymbol = (marker) => (
+  marker.replace(PURE_SUFFIXES_REMOVAL_REGEX, '').replace(PURE_PREFIX_REMOVAL_REGEX, '')
+)
+
 // Detect sequence pattern from multiple contents
 export const detectSequencePattern = (allContents) => {
   if (!allContents || allContents.length < 1) return null
-  
-  // Extract pure markers from all contents
-  const markers = allContents.map(content => {
-    const trimmed = content.trim()
-    // First try: symbol(s) followed by suffix and optional space
-    let match = trimmed.match(MARKER_SUFFIX_SPACE_REGEX)
-    if (match) return match[1]
 
-    // Second try: symbol(s) followed by suffix at end (no space after)
-    match = trimmed.match(MARKER_SUFFIX_NO_SPACE_REGEX)
-    if (match) return match[1]
+  const firstMarker = extractSequenceMarker(allContents[0])
+  const firstPureSymbol = extractSequencePureSymbol(firstMarker)
+  const mayBeRomanSequence = ROMAN_LIKE_REGEX.test(firstMarker)
+  if (!_CONTEXT_SEQUENCE_SYMBOLS.has(firstPureSymbol) &&
+      !mayBeRomanSequence &&
+      !LATIN_LETTER_REGEX.test(firstPureSymbol)) {
+    return null
+  }
 
-    // Fallback: everything before first space
-    match = trimmed.match(MARKER_FALLBACK_REGEX)
-    return match ? match[1] : trimmed
-  })
-  
-  // Extract pure symbols (remove prefixes/suffixes)
-  const pureSymbols = markers.map(marker => {
-    return marker.replace(PURE_SUFFIXES_REMOVAL_REGEX, '').replace(PURE_PREFIX_REMOVAL_REGEX, '')
-  })
-  
-  // Check if all symbols are the same (repeated marker case)
-  const allSame = pureSymbols.every(s => s === pureSymbols[0])
+  const markers = mayBeRomanSequence ? new Array(allContents.length) : null
+  const pureSymbols = new Array(allContents.length)
+  if (markers) {
+    markers[0] = firstMarker
+  }
+  pureSymbols[0] = firstPureSymbol
+  let allSame = true
+  for (let i = 1; i < allContents.length; i++) {
+    const marker = extractSequenceMarker(allContents[i])
+    const pureSymbol = extractSequencePureSymbol(marker)
+    if (markers) {
+      markers[i] = marker
+    }
+    pureSymbols[i] = pureSymbol
+    if (pureSymbol !== firstPureSymbol) {
+      allSame = false
+    }
+  }
   
   // For repeated ambiguous symbols, prefer the sequence where that symbol
   // appears earliest. This makes repeated ア use gojuon order while repeated
@@ -351,36 +276,36 @@ export const detectSequencePattern = (allContents) => {
     return { type: repeatedSequenceMatch.type }
   }
 
-  // Cache type lookup
-  const upperRomanType = _TYPE_INFO_BY_NAME.get('upper-roman')
-  
   // Check Roman numerals from listTypes.json
-  if (upperRomanType?.symbols) {
-    const allRomanLike = markers.every(marker => ROMAN_LIKE_REGEX.test(marker))
-    
-    if (allRomanLike) {
-      const romanSymbols = markers.map(marker => marker.replace(/\.$/, '').toUpperCase())
-      if (matchesSequence(romanSymbols, upperRomanType.symbols)) {
-        return { type: 'upper-roman' }
+  if (markers && _UPPER_ROMAN_TYPE?.symbols) {
+    let matchesRomanSequence = true
+    for (let i = 0; i < markers.length; i++) {
+      if (!ROMAN_LIKE_REGEX.test(markers[i]) ||
+          markers[i].replace(/\.$/, '').toUpperCase() !== _UPPER_ROMAN_TYPE.symbols[i]) {
+        matchesRomanSequence = false
+        break
       }
     }
+    if (matchesRomanSequence) {
+      return { type: 'upper-roman' }
+    }
   }
-  
-  // Check Latin letters (range-based types)
-  const allLatinLike = pureSymbols.every(symbol => LATIN_LETTER_REGEX.test(symbol))
-  
-  if (allLatinLike && pureSymbols.length >= 2) {
+
+  // Check Latin letters (range-based types).
+  if (pureSymbols.length >= 2) {
     const firstSymbol = pureSymbols[0]
     const isLowerCase = firstSymbol === firstSymbol.toLowerCase()
     const baseCharCode = isLowerCase ? firstSymbol.charCodeAt(0) : firstSymbol.toUpperCase().charCodeAt(0)
-    
-    const expectedSequence = pureSymbols.map((_, i) => {
-      const char = String.fromCharCode(baseCharCode + i)
-      return isLowerCase ? char : char.toUpperCase()
-    })
-    const actualSequence = pureSymbols.map(s => isLowerCase ? s : s.toUpperCase())
-    
-    if (matchesSequence(actualSequence, expectedSequence)) {
+    let matchesLatinSequence = true
+    for (let i = 0; i < pureSymbols.length; i++) {
+      const expected = String.fromCharCode(baseCharCode + i)
+      const actual = isLowerCase ? pureSymbols[i] : pureSymbols[i].toUpperCase()
+      if (!LATIN_LETTER_REGEX.test(pureSymbols[i]) || actual !== expected) {
+        matchesLatinSequence = false
+        break
+      }
+    }
+    if (matchesLatinSequence) {
       return { type: isLowerCase ? 'lower-latin' : 'upper-latin' }
     }
   }
@@ -447,7 +372,7 @@ export const getSymbolForNumber = (markerType, number) => {
   }
   
   // For symbol-based types
-  if (typeInfo.symbols && Array.isArray(typeInfo.symbols)) {
+  if (typeInfo.symbols) {
     const startValue = getStartValue(typeInfo)
     const index = number - startValue
     if (index >= 0 && index < typeInfo.symbols.length) {
@@ -477,8 +402,9 @@ export const getSymbolForNumber = (markerType, number) => {
   // Finite code-point ranges must stop at their declared endpoint.
   if (typeInfo.range) {
     const startValue = getStartValue(typeInfo)
-    const targetCodePoint = typeInfo.range[0].codePointAt(0) + number - startValue
-    if (targetCodePoint < typeInfo.range[0].codePointAt(0) ||
+    const firstCodePoint = typeInfo.range[0].codePointAt(0)
+    const targetCodePoint = firstCodePoint + number - startValue
+    if (targetCodePoint < firstCodePoint ||
         targetCodePoint > typeInfo.range[1].codePointAt(0)) {
       return null
     }
@@ -488,33 +414,26 @@ export const getSymbolForNumber = (markerType, number) => {
   return null
 }
 
-const prefixLabels = [
-  ['(', 'round'],
-  ['（', 'fullround']
-]
+const getPrefixLabel = (prefix) => (
+  prefix === '(' ? 'round' : prefix === '（' ? 'fullround' : null
+)
 
-const suffixLabels = [
-  [')', 'round'],
-  ['）', 'fullround']
-]
-
-// Build Maps for O(1) lookups (faster than .find on every call)
-const prefixMap = new Map(prefixLabels)
-const suffixMap = new Map(suffixLabels)
+const getSuffixLabel = (suffix) => (
+  suffix === ')' ? 'round' : suffix === '）' ? 'fullround' : null
+)
 
 const generateClassName = (baseClass, prefix, suffix) => {
   // fast path: no prefix and no suffix
   if (!prefix && !suffix) return baseClass
 
-  // O(1) map lookups
-  const prefixName = prefixMap.get(prefix) || null
-  const suffixName = suffixMap.get(suffix) || null
+  const prefixName = getPrefixLabel(prefix)
+  const suffixName = getSuffixLabel(suffix)
 
   // If neither side matches known labels, return baseClass
   if (!prefixName && !suffixName) return baseClass
 
-  const p = prefixName ? prefixName : 'none'
-  const s = suffixName ? suffixName : 'none'
+  const p = prefixName || 'none'
+  const s = suffixName || 'none'
   return `${baseClass}-with-${p}-${s}`
 }
 
@@ -556,13 +475,18 @@ export const getTypeAttributes = (markerType, markerInfo = null, opt = {}) => {
   
   return result
 }
+
+export const usesNativeListMarker = (markerType) => {
+  const type = _TYPE_INFO_BY_NAME.get(markerType)
+  return !type || !!type.htmlType
+}
 // Precompute regex tail (endCheck + spacePattern) for a pattern to avoid recomputing
 const createPatternTail = (pattern) => {
   // Determine if the pattern's suffix (if any) contains any fullwidth suffix
   // characters declared in `listTypes.json`.
   let isFullWidthSuffix = false
   if (pattern.suffix) {
-    for (const ch of Array.from(pattern.suffix)) {
+    for (const ch of pattern.suffix) {
       if (_FULLWIDTH_SUFFIX_CHARS.has(ch)) {
         isFullWidthSuffix = true
         break
@@ -590,9 +514,6 @@ const createPatternTail = (pattern) => {
       case 'none_or_both':
         spacePattern = pattern.suffix ? '([ 　]+)?' : defaultSpaceNoSuffix
         break
-      default:
-        // Unknown explicit value: fall back to defaults
-        spacePattern = pattern.suffix ? defaultSpaceIfSuffix : defaultSpaceNoSuffix
     }
   } else {
     // No explicit `pattern.space`: use defaults
@@ -608,7 +529,7 @@ const createPatternTail = (pattern) => {
 }
 
 // Process patterns for symbols
-const processSymbolPatterns = (patterns, symbols, typePatterns, type) => {
+const processSymbolPatterns = (patterns, symbols, typePatterns) => {
   // Pre-compute escaped prefixes, suffixes and regex tail once
   const patternCache = typePatterns.map(pattern => ({
     prefix: pattern.prefix,
@@ -624,25 +545,19 @@ const processSymbolPatterns = (patterns, symbols, typePatterns, type) => {
   
   for (let symbolIndex = 0; symbolIndex < symbolsLength; symbolIndex++) {
     const sym = symbols[symbolIndex]
-    const processedSym = sym.replace(/^\\\\/,'\\')
+    const escapedSymbol = escapeRegExp(sym)
     
     for (let patternIndex = 0; patternIndex < patternsLength; patternIndex++) {
       const cached = patternCache[patternIndex]
-      // Original suffix variant
-      const symbolPartOrig = cached.escapedPrefix + processedSym + cached.escapedSuffix
+      const symbolPartOrig = cached.escapedPrefix + escapedSymbol + cached.escapedSuffix
       const regexStrOrig = `^(${symbolPartOrig})${cached.tail}`
       patterns.push({
         regex: new RegExp(regexStrOrig, 'u'),
         prefix: cached.prefix,
         suffix: cached.suffix,
-        symbolIndex,
-        num: symbolIndex + type.start
+        symbolIndex
       })
-
-      // Do not generate additional suffix variants — respect patterns from listTypes.json only.
     }
-    
-    // Only generate patterns that directly correspond to `typePatterns` entries.
   }
 }
 
@@ -656,19 +571,7 @@ const processRangePatterns = (patterns, typePatterns, type) => {
   } else {
     const start = type.range[0].codePointAt(0)
     const end = type.range[1].codePointAt(0)
-    
-    // Handle Unicode characters properly
-    if (start > 0xFFFF || end > 0xFFFF) {
-      // Unicode characters beyond BMP - enumerate all characters
-      const chars = []
-      for (let code = start; code <= end; code++) {
-        chars.push(String.fromCodePoint(code))
-      }
-      symbolPattern = `[${chars.join('').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}]`
-    } else {
-      // Standard ASCII/BMP characters
-      symbolPattern = `[${String.fromCharCode(start)}-${String.fromCharCode(end)}]`
-    }
+    symbolPattern = `[\\u{${start.toString(16)}}-\\u{${end.toString(16)}}]`
   }
   
   // Manual loop instead of forEach for better performance
@@ -685,10 +588,7 @@ const processRangePatterns = (patterns, typePatterns, type) => {
       regex: new RegExp(regexStr, 'u'),
       prefix: pattern.prefix,
       suffix: pattern.suffix,
-      symbolIndex: 0,
-      num: type.start,
-      isRange: true,
-      rangeType: type.numeric ? 'numeric' : 'alphabetic'
+      symbolIndex: 0
     })
 
     // Note: Do not synthesize additional suffix variants here.
@@ -696,73 +596,39 @@ const processRangePatterns = (patterns, typePatterns, type) => {
   }
 }
 
-// Compiled types with caching
-export const compiledTypes = (() => {
-  let _cache = null
-  return () => {
-    if (_cache === null) {
-      _cache = types.types.map(type => {
-        const patterns = []
-        // Per-type `pattern` references a `patternGroups` entry
-        const typePatternRef = type.pattern || null
-        const typePatterns = getPatternsByName(typePatternRef)
+const COMPILED_TYPES = types.types.map(type => {
+  const patterns = []
+  const typePatterns = getPatternsByName(type.pattern)
 
-        // Build symbol->index map for symbol-based types to avoid indexOf scans
-        let symbolIndexMap = null
-        if (type.symbols && Array.isArray(type.symbols)) {
-          symbolIndexMap = new Map()
-          for (let i = 0; i < type.symbols.length; i++) {
-            symbolIndexMap.set(type.symbols[i], i)
-          }
-        }
-
-        if (type.symbols) {
-          processSymbolPatterns(patterns, type.symbols, typePatterns, type)
-        } else if (type.range || type.numeric) {
-          processRangePatterns(patterns, typePatterns, type)
-        }
-
-        return {
-          name: type.name,
-          patterns,
-          symbolIndexMap
-        }
-      })
+  let symbolIndexMap = null
+  if (type.symbols) {
+    symbolIndexMap = new Map()
+    for (let i = 0; i < type.symbols.length; i++) {
+      symbolIndexMap.set(type.symbols[i], i)
     }
-    return _cache
+
+    processSymbolPatterns(patterns, type.symbols, typePatterns)
+  } else {
+    processRangePatterns(patterns, typePatterns, type)
   }
-})()
 
-// Build a map of compiled types by name once for fast lookups.
-const _COMPILED_BY_NAME = (() => {
-  const m = new Map()
-  for (const t of compiledTypes()) m.set(t.name, t)
-  return m
-})()
-
-// Build a flattened pattern list (preserve previous priority: sortedSymbolTypes then rangeBasedTypes)
-const _FLATTENED_PATTERNS = (() => {
-  const arr = []
-  const { sortedSymbolTypes, rangeBasedTypes } = getTypeSeparation()
-  const source = [...sortedSymbolTypes, ...rangeBasedTypes]
-  for (const compiledType of source) {
-    const compiled = _COMPILED_BY_NAME.get(compiledType.name)
-    for (const p of compiledType.patterns) {
-      arr.push({
-        regex: p.regex,
-        prefix: p.prefix,
-        suffix: p.suffix,
-        typeName: compiledType.name,
-        symbolIndex: p.symbolIndex,
-        compiled: compiled || null
-      })
-    }
+  return {
+    name: type.name,
+    patterns,
+    symbolIndexMap
   }
-  return arr
-})()
+})
 
-const _TYPE_INFO_BY_NAME = getTypeSeparation().typeInfoByName
+export const compiledTypes = () => COMPILED_TYPES
+
+const _TYPE_INFO_BY_NAME = new Map(types.types.map(type => [type.name, type]))
+const _UPPER_ROMAN_TYPE = _TYPE_INFO_BY_NAME.get('upper-roman')
+const _COMPILED_BY_NAME = new Map(COMPILED_TYPES.map(type => [type.name, type]))
+
 const _CONTEXT_SEQUENCE_TYPES = types.types.filter(type => type.contextSequence === true)
+const _CONTEXT_SEQUENCE_SYMBOLS = new Set(
+  _CONTEXT_SEQUENCE_TYPES.flatMap(type => type.symbols)
+)
 const ASCII_DIGIT_LEADS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']
 
 const getFirstCodePointChar = (text) => {
@@ -816,15 +682,31 @@ const buildEntryLeadingChars = (entry) => {
 
 const _FLATTENED_PATTERNS_BY_LEAD = (() => {
   const buckets = new Map()
-  for (const entry of _FLATTENED_PATTERNS) {
-    const leadingChars = buildEntryLeadingChars(entry)
-    for (const leadingChar of leadingChars) {
-      let bucket = buckets.get(leadingChar)
-      if (!bucket) {
-        bucket = []
-        buckets.set(leadingChar, bucket)
+  // Preserve the existing priority: explicit symbol tables (including Roman)
+  // precede continuous ranges and numeric patterns.
+  for (const symbolsOnly of [true, false]) {
+    for (const compiledType of COMPILED_TYPES) {
+      const typeInfo = _TYPE_INFO_BY_NAME.get(compiledType.name)
+      if (!!typeInfo.symbols !== symbolsOnly) continue
+      for (const pattern of compiledType.patterns) {
+        const entry = {
+          regex: pattern.regex,
+          prefix: pattern.prefix,
+          suffix: pattern.suffix,
+          typeName: compiledType.name,
+          symbolIndex: pattern.symbolIndex,
+          compiled: compiledType
+        }
+        const leadingChars = buildEntryLeadingChars(entry)
+        for (const leadingChar of leadingChars) {
+          let bucket = buckets.get(leadingChar)
+          if (!bucket) {
+            bucket = []
+            buckets.set(leadingChar, bucket)
+          }
+          bucket.push(entry)
+        }
       }
-      bucket.push(entry)
     }
   }
   return buckets

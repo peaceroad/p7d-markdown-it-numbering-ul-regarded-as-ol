@@ -16,6 +16,14 @@ const TRAILING_TWO_SPACES_REGEX = / {2,}$/
 const TRAILING_BACKSLASH_BREAK_REGEX = /\\\s*$/
 const DL_TERM_INLINE_REGEX = /^\*\*(.*?)\*\*(.*)/s
 const TRAILING_LIST_ATTR_LINE_REGEX = /\n\s*\{([^}]+)\}\s*$/
+const LINE_LEADING_WHITESPACE_REGEX = /^[^\S\r\n]+/gm
+const NO_DL_MATCH = Object.freeze({
+  isMatch: false,
+  term: '',
+  afterStrong: null,
+  leadingAttrs: null,
+  explicitBreakDescription: null
+})
 
 const parseAttrString = (attrStr) => {
   if (!attrStr || typeof attrStr !== 'string') {
@@ -222,13 +230,12 @@ export const processDescriptionList = (tokens, opt) => {
   while (i < tokens.length) {
     if (tokens[i].type === 'bullet_list_open') {
       const listEnd = findListEnd(tokens, i)
-      const dlCheck = checkAndConvertToDL(tokens, i, listEnd, opt)
-      i = typeof dlCheck?.nextIndex === 'number' ? dlCheck.nextIndex : listEnd + 1
+      i = checkAndConvertToDL(tokens, i, listEnd, opt)
     } else {
       i++
     }
   }
-  
+
   // Note: moveParagraphAttributesToDL is called separately after inline parsing
   // via 'numbering_dl_attrs' rule (runs after any attribute plugins like markdown-it-attrs)
 }
@@ -303,38 +310,35 @@ const findDDEnd = (tokens, startIndex) => {
 
 /**
  * Check if bullet_list matches DL pattern and convert if true (single pass)
- * Returns: { nextIndex: number } - index to continue processing from
+ * Returns the index from which scanning should continue.
  */
 const checkAndConvertToDL = (tokens, listStart, listEnd, opt) => {
   // First pass: validate all items match DL pattern
-  let hasAnyDLItem = false
   const itemRanges = collectListItemRanges(tokens, listStart, listEnd)
   if (itemRanges.length === 0) {
-    return { nextIndex: listEnd + 1 }
+    return listEnd + 1
   }
 
   for (const range of itemRanges) {
     const itemStart = range.open
     const itemEnd = range.close
-    
+
     const firstChild = findFirstDirectChildInListItem(tokens, itemStart, itemEnd)
     if (firstChild !== -1 && tokens[firstChild].type === 'paragraph_open') {
       const firstPara = firstChild
       const inlineToken = tokens[firstPara + 1]
       if (!inlineToken || inlineToken.type !== 'inline') {
-        return { nextIndex: listEnd + 1 }
+        return listEnd + 1
       }
 
       const dlCheck = isDLPattern(inlineToken.content, opt)
       if (!dlCheck.isMatch) {
         // Not all items are DL pattern - not a description list
-        return { nextIndex: listEnd + 1 }
+        return listEnd + 1
       }
 
       // Check if there's a description
       let hasDescription = false
-      const afterStrong = dlCheck.afterStrong
-
       // Pattern 1: Explicit line-break marker after term line (`  ` or `\`) and
       // description text in the remaining first paragraph content.
       const explicitBreakDescription = dlCheck.explicitBreakDescription
@@ -361,27 +365,21 @@ const checkAndConvertToDL = (tokens, listStart, listEnd, opt) => {
 
       // If no description, not a DL item
       if (!hasDescription) {
-        return { nextIndex: listEnd + 1 }
+        return listEnd + 1
       }
 
       range.firstPara = firstPara
       range.dlCheck = dlCheck
-      hasAnyDLItem = true
     } else {
       // Any list_item that doesn't start with a paragraph cannot be a DL item.
-      return { nextIndex: listEnd + 1 }
+      return listEnd + 1
     }
   }
-  
-  // If valid DL, convert immediately (avoid re-scanning)
-  if (hasAnyDLItem) {
-    convertBulletListToDL(tokens, listStart, listEnd, opt, itemRanges)
-    // After conversion, tokens are replaced - continue from original listEnd position
-    // Note: convertBulletListToDL may change token count, but we use original listEnd
-    return { nextIndex: listStart + 1 }  // Re-check from start since tokens changed
-  }
-  
-  return { nextIndex: listEnd + 1 }
+
+  // Every item passed validation. Re-check from the replacement start because
+  // generated DDs may contain nested lists.
+  convertBulletListToDL(tokens, listStart, listEnd, opt, itemRanges)
+  return listStart + 1
 }
 
 /**
@@ -389,24 +387,24 @@ const checkAndConvertToDL = (tokens, listStart, listEnd, opt) => {
  * Returns: { isMatch: boolean, afterStrong: string|null }
  */
 const isDLPattern = (content, opt) => {
-  if (!content) return { isMatch: false, term: '', afterStrong: null, leadingAttrs: null, explicitBreakDescription: null }
+  if (!content) return NO_DL_MATCH
   if (content.length < 4 || content[0] !== '*' || content[1] !== '*') {
-    return { isMatch: false, term: '', afterStrong: null, leadingAttrs: null, explicitBreakDescription: null }
+    return NO_DL_MATCH
   }
-  
+
   // Match **Term** pattern (allow spaces inside for markdown-it-strong-ja compatibility)
   const match = content.match(DL_TERM_INLINE_REGEX)
-  if (!match) return { isMatch: false, term: '', afterStrong: null, leadingAttrs: null, explicitBreakDescription: null }
-  
+  if (!match) return NO_DL_MATCH
+
   const afterStrong = match[2]  // Text after closing **
-  
+
   // Match only strict description-list starts:
   // 1) explicit line-break marker after term line (`  ` or `\`) + newline
   // 2) term-only first line (optionally with valid attrs only), expecting next block as description
   const leadingAttrs = consumeLeadingAttrBlocksForMode(afterStrong, opt)
   const explicitBreakDescription = getDescriptionAfterExplicitLineBreak(afterStrong)
   const isMatch = explicitBreakDescription !== null || /^\s*$/.test(leadingAttrs.rest)
-  
+
   return {
     isMatch,
     term: match[1].trim(),
@@ -419,46 +417,46 @@ const isDLPattern = (content, opt) => {
 /**
  * Convert bullet_list to dl/dt/dd structure using dl_open/dl_close tokens
  */
-const convertBulletListToDL = (tokens, listStart, listEnd, opt, itemRanges = null) => {
+const convertBulletListToDL = (tokens, listStart, listEnd, opt, itemRanges) => {
   const newTokens = []
   const listLevel = tokens[listStart].level
-  
+  const TokenClass = tokens[listStart].constructor
+
   // Create dl_open token
-  const dlOpen = new tokens[listStart].constructor('dl_open', 'dl', 1)
+  const dlOpen = new TokenClass('dl_open', 'dl', 1)
   dlOpen.level = listLevel
   dlOpen.block = true
   copyMap(dlOpen, tokens[listStart])
-  
+
   // Copy attributes from bullet_list_open (e.g., {.class} from markdown-it-attrs)
   if (tokens[listStart].attrs && tokens[listStart].attrs.length > 0) {
     dlOpen.attrs = tokens[listStart].attrs.slice()
   }
-  
-  // Store DL metadata for later optimization in moveParagraphAttributesToDL
-  dlOpen._dlMetadata = {
-    itemCount: 0,  // Will be updated during processing
-    lastDdTokenIndex: -1  // Will be updated to point to last dd_open in newTokens
+
+  // `false` disables post-attrs DL migration, so it does not need transient
+  // index hints or token references.
+  if (opt.descriptionListAttrs !== false) {
+    dlOpen._dlMetadata = {
+      itemCount: itemRanges.length,
+      lastDdToken: null,
+      lastDdOffset: -1,
+      closeToken: null,
+      closeOffset: -1
+    }
   }
-  
+
   newTokens.push(dlOpen)
-  
+
   // Collect attrs from list items
   let listAttrsFromItems = null
   let listAttrContentsFromItems = null
-  
-  // Process each list_item
-  const ranges = Array.isArray(itemRanges) && itemRanges.length > 0
-    ? itemRanges
-    : collectListItemRanges(tokens, listStart, listEnd)
 
-  for (const range of ranges) {
+  // Process each list_item
+  for (const range of itemRanges) {
     const itemStart = range.open
     const itemEnd = range.close
     const result = convertListItemToDtDd(tokens, itemStart, itemEnd, listLevel, opt, range)
-    
-    // Update metadata
-    dlOpen._dlMetadata.itemCount++
-    
+
     // Check for list-level attrs returned from item
     if (result.listAttrs && result.listAttrs.length > 0) {
       if (!listAttrsFromItems) {
@@ -472,31 +470,34 @@ const convertBulletListToDL = (tokens, listStart, listEnd, opt, itemRanges = nul
       }
       listAttrContentsFromItems.push(...result.listAttrContents)
     }
-    
-    if (result.tokens) {
-      if (typeof result.lastDdOffset === 'number') {
-        dlOpen._dlMetadata.lastDdTokenIndex = newTokens.length + result.lastDdOffset
-      }
-      newTokens.push(...result.tokens)
+
+    if (dlOpen._dlMetadata && typeof result.lastDdOffset === 'number') {
+      dlOpen._dlMetadata.lastDdToken = result.tokens[result.lastDdOffset]
+      dlOpen._dlMetadata.lastDdOffset = newTokens.length + result.lastDdOffset
     }
+    newTokens.push(...result.tokens)
   }
-  
+
   // Store pending list attrs for later processing
   if (listAttrsFromItems && listAttrsFromItems.length > 0) {
     dlOpen._pendingListAttrs = listAttrsFromItems
   }
-  
+
   // Create dl_close token
-  const dlClose = new tokens[listStart].constructor('dl_close', 'dl', -1)
+  const dlClose = new TokenClass('dl_close', 'dl', -1)
   dlClose.level = listLevel
   dlClose.block = true
   copyMap(dlClose, tokens[listEnd])
+  if (dlOpen._dlMetadata) {
+    dlOpen._dlMetadata.closeToken = dlClose
+    dlOpen._dlMetadata.closeOffset = newTokens.length
+  }
   newTokens.push(dlClose)
 
   if (listAttrContentsFromItems && listAttrContentsFromItems.length > 0) {
     appendRawAttrCarrierParagraph(newTokens, tokens[listEnd], listLevel, `{${listAttrContentsFromItems.join(' ')}}`)
   }
-  
+
   // Replace tokens
   tokens.splice(listStart, listEnd - listStart + 1, ...newTokens)
 }
@@ -506,19 +507,20 @@ const appendRawAttrCarrierParagraph = (tokens, templateToken, level, rawBlock) =
     return
   }
 
-  const pOpen = new templateToken.constructor('paragraph_open', 'p', 1)
+  const TokenClass = templateToken.constructor
+  const pOpen = new TokenClass('paragraph_open', 'p', 1)
   pOpen.level = level
   pOpen.block = true
   copyMap(pOpen, templateToken)
   tokens.push(pOpen)
 
-  const inline = new templateToken.constructor('inline', '', 0)
+  const inline = new TokenClass('inline', '', 0)
   inline.content = rawBlock
   inline.level = level + 1
   inline.children = []
   tokens.push(inline)
 
-  const pClose = new templateToken.constructor('paragraph_close', 'p', -1)
+  const pClose = new TokenClass('paragraph_close', 'p', -1)
   pClose.level = level
   pClose.block = true
   copyMap(pClose, templateToken)
@@ -529,95 +531,67 @@ const appendRawAttrCarrierParagraph = (tokens, templateToken, level, rawBlock) =
  * Convert list_item to dt/dd structure
  * Returns: { tokens: [...], listAttrs: [...] }
  */
-const convertListItemToDtDd = (tokens, itemStart, itemEnd, parentLevel, opt, itemInfo = null) => {
+const convertListItemToDtDd = (tokens, itemStart, itemEnd, parentLevel, opt, itemInfo) => {
   const result = []
   let listAttrs = null  // Attrs to be applied to dl (not dt/dd)
   let listAttrContents = null  // Raw attrs to be parsed by markdown-it-attrs and moved to dl
-  
+
   // Get attributes from list_item_open (markdown-it-attrs may put {.class} there)
   const listItemToken = tokens[itemStart]
   let dtAttrs = listItemToken.attrs ? [...listItemToken.attrs] : null
   let dtAttrBlock = ''
-  
-  let firstPara = typeof itemInfo?.firstPara === 'number' ? itemInfo.firstPara : -1
-  if (firstPara === -1 || tokens[firstPara]?.type !== 'paragraph_open') {
-    const firstChild = findFirstDirectChildInListItem(tokens, itemStart, itemEnd)
-    firstPara = firstChild !== -1 && tokens[firstChild].type === 'paragraph_open'
-      ? firstChild
-      : -1
-  }
-  
-  if (firstPara === -1) return { tokens: result, listAttrs, listAttrContents }
-  
-  const inlineToken = tokens[firstPara + 1]
-  if (!inlineToken || inlineToken.type !== 'inline') return { tokens: result, listAttrs, listAttrContents }
-  
-  // Extract term and description from inline token's content
-  let term = ''
-  let descStart = ''
-  
-  const dlCheck = itemInfo?.dlCheck?.isMatch
-    ? itemInfo.dlCheck
-    : isDLPattern(inlineToken.content, opt)
-  
-  if (dlCheck.isMatch) {
-    term = dlCheck.term
-    let afterStrong = dlCheck.afterStrong
-    
-    // Pattern A: one or more leading attr blocks right after **Term**.
-    // These map to <dt> like markdown-it-attrs trailing attrs on a block line.
-    const leadingAttrs = dlCheck.leadingAttrs || consumeLeadingAttrBlocksForMode(afterStrong, opt)
-    if (leadingAttrs.rawBlock) {
-      ensureDelegateAttrsAvailable(opt)
-      dtAttrBlock = leadingAttrs.rawBlock
-      afterStrong = leadingAttrs.rest
-    } else if (leadingAttrs.attrs.length > 0) {
-      if (!dtAttrs) {
-        dtAttrs = []
-      }
-      dtAttrs.push(...leadingAttrs.attrs)
-      afterStrong = leadingAttrs.rest
-    }
-    
-    // Pattern B: {.attrs} on last line (e.g., "Description\n{.attrs}")
-    // This will be processed by markdown-it-attrs and applied to list, not paragraph
-    // We need to remove it from description content and save for list-level attrs
-    const lastLineAttrsMatch = afterStrong.match(TRAILING_LIST_ATTR_LINE_REGEX)
-    if (lastLineAttrsMatch) {
-      const attrString = lastLineAttrsMatch[1]
-      const parsedAttrs = opt.descriptionListAttrs === false ? [] : parseAttrString(attrString)
-      if (parsedAttrs.length > 0) {
-        if (opt.descriptionListAttrs === 'delegate') {
-          ensureDelegateAttrsAvailable(opt)
-          if (!listAttrContents) {
-            listAttrContents = []
-          }
-          listAttrContents.push(attrString.trim())
-        } else {
-          if (!listAttrs) {
-            listAttrs = []
-          }
-          listAttrs.push(...parsedAttrs)
-        }
-        // Remove {.attrs} line from afterStrong
-        afterStrong = afterStrong.replace(TRAILING_LIST_ATTR_LINE_REGEX, '')
-      }
-    }
-    
-    // Clean up afterStrong: remove leading spaces/backslash, then trim each line
-    let cleaned = afterStrong.replace(/^\s+/, '').replace(/^\\/, '')
-    
-    // Remove leading whitespace from each line (remove list indent)
-    cleaned = cleaned.split('\n').map(line => line.replace(/^\s+/, '')).join('\n').trim()
-    
-    descStart = cleaned
-  }
-  
+
+  const firstPara = itemInfo.firstPara
+  const dlCheck = itemInfo.dlCheck
+  const term = dlCheck.term
   if (!term) return { tokens: result, listAttrs, listAttrContents }
-  
+  const TokenClass = tokens[firstPara].constructor
+  let afterStrong = dlCheck.afterStrong
+
+  // Pattern A: one or more leading attr blocks right after **Term**.
+  // These map to <dt> like markdown-it-attrs trailing attrs on a block line.
+  const leadingAttrs = dlCheck.leadingAttrs
+  if (leadingAttrs.rawBlock) {
+    ensureDelegateAttrsAvailable(opt)
+    dtAttrBlock = leadingAttrs.rawBlock
+    afterStrong = leadingAttrs.rest
+  } else if (leadingAttrs.attrs.length > 0) {
+    if (!dtAttrs) {
+      dtAttrs = []
+    }
+    dtAttrs.push(...leadingAttrs.attrs)
+    afterStrong = leadingAttrs.rest
+  }
+
+  // Pattern B: {.attrs} on last line (e.g., "Description\n{.attrs}")
+  // This will be processed by markdown-it-attrs and applied to list, not paragraph
+  // We need to remove it from description content and save for list-level attrs
+  const lastLineAttrsMatch = afterStrong.match(TRAILING_LIST_ATTR_LINE_REGEX)
+  if (lastLineAttrsMatch) {
+    const attrString = lastLineAttrsMatch[1]
+    const parsedAttrs = opt.descriptionListAttrs === false ? [] : parseAttrString(attrString)
+    if (parsedAttrs.length > 0) {
+      if (opt.descriptionListAttrs === 'delegate') {
+        ensureDelegateAttrsAvailable(opt)
+        listAttrContents = [attrString.trim()]
+      } else {
+        listAttrs = parsedAttrs
+      }
+      // Remove {.attrs} line from afterStrong
+      afterStrong = afterStrong.slice(0, lastLineAttrsMatch.index)
+    }
+  }
+
+  // Remove the explicit break and per-line list indentation.
+  const descStart = afterStrong
+    .replace(/^\s+/, '')
+    .replace(/^\\/, '')
+    .replace(LINE_LEADING_WHITESPACE_REGEX, '')
+    .trim()
+
   // Create div_open if descriptionListWithDiv is enabled
   if (opt.descriptionListWithDiv) {
-    const divOpen = new tokens[firstPara].constructor('div_open', 'div', 1)
+    const divOpen = new TokenClass('div_open', 'div', 1)
     divOpen.level = parentLevel + 1
     divOpen.block = true
     copyMap(divOpen, tokens[firstPara])
@@ -627,9 +601,9 @@ const convertListItemToDtDd = (tokens, itemStart, itemEnd, parentLevel, opt, ite
     }
     result.push(divOpen)
   }
-  
+
   // Create dt_open token
-  const dtOpen = new tokens[firstPara].constructor('dt_open', 'dt', 1)
+  const dtOpen = new TokenClass('dt_open', 'dt', 1)
   dtOpen.level = parentLevel + 1
   dtOpen.block = true
   copyMap(dtOpen, tokens[firstPara])
@@ -638,65 +612,65 @@ const convertListItemToDtDd = (tokens, itemStart, itemEnd, parentLevel, opt, ite
     dtOpen.attrs = dtAttrs
   }
   result.push(dtOpen)
-  
+
   // Create inline token for dt content
-  const dtInline = new tokens[firstPara].constructor('inline', '', 0)
+  const dtInline = new TokenClass('inline', '', 0)
   dtInline.content = dtAttrBlock ? `${term} ${dtAttrBlock}` : term  // Keep original Markdown for inline parser to process
   dtInline.level = parentLevel + 2
   dtInline.children = []  // Will be populated by inline parser
   result.push(dtInline)
-  
+
   // Create dt_close token
-  const dtClose = new tokens[firstPara].constructor('dt_close', 'dt', -1)
+  const dtClose = new TokenClass('dt_close', 'dt', -1)
   dtClose.level = parentLevel + 1
   dtClose.block = true
   copyMap(dtClose, tokens[firstPara])
   result.push(dtClose)
-  
+
   // Create dd_open token
-  const ddOpen = new tokens[firstPara].constructor('dd_open', 'dd', 1)
+  const ddOpen = new TokenClass('dd_open', 'dd', 1)
   ddOpen.level = parentLevel + 1
   ddOpen.block = true
   copyMap(ddOpen, tokens[firstPara])
   const lastDdOffset = result.length
   result.push(ddOpen)
-  
+
   // First paragraph in dd (if description exists)
   if (descStart) {
-    const pOpen = new tokens[firstPara].constructor('paragraph_open', 'p', 1)
+    const pOpen = new TokenClass('paragraph_open', 'p', 1)
     pOpen.level = parentLevel + 2
     pOpen.block = true  // IMPORTANT: Enable block mode for proper newline rendering
     copyMap(pOpen, tokens[firstPara])
     result.push(pOpen)
-    
-    const pInline = new tokens[firstPara].constructor('inline', '', 0)
+
+    const pInline = new TokenClass('inline', '', 0)
     pInline.content = ''  // Leave empty, text token has the content
     pInline.level = parentLevel + 3
     pInline.block = true  // IMPORTANT: Enable block mode
-    const pText = new tokens[firstPara].constructor('text', '', 0)
+    const pText = new TokenClass('text', '', 0)
     pText.content = descStart
     pInline.children = [pText]
     result.push(pInline)
-    
-    const pClose = new tokens[firstPara].constructor('paragraph_close', 'p', -1)
+
+    const pClose = new TokenClass('paragraph_close', 'p', -1)
     pClose.level = parentLevel + 2
     pClose.block = true  // IMPORTANT: Enable block mode for proper newline rendering
     copyMap(pClose, tokens[firstPara])
     result.push(pClose)
-    
+
   }
-  
+
   // Add remaining content in dd (paragraphs, lists, etc.)
   let i = firstPara + 3
   while (i < itemEnd) {
     const token = tokens[i]
-    
+
     // Handle paragraph
     if (token.type === 'paragraph_open') {
       result.push(tokens[i])      // paragraph_open
       result.push(tokens[i + 1])  // inline
       result.push(tokens[i + 2])  // paragraph_close
-      
+
       i += 3
     }
     // Handle bullet_list or ordered_list
@@ -723,150 +697,180 @@ const convertListItemToDtDd = (tokens, itemStart, itemEnd, parentLevel, opt, ite
       i++
     }
   }
-  
+
   // Create dd_close token
-  const ddClose = new tokens[firstPara].constructor('dd_close', 'dd', -1)
+  const ddClose = new TokenClass('dd_close', 'dd', -1)
   ddClose.level = parentLevel + 1
   ddClose.block = true
   copyMap(ddClose, tokens[firstPara])
   result.push(ddClose)
-  
+
   // Create div_close if descriptionListWithDiv is enabled
   if (opt.descriptionListWithDiv) {
-    const divClose = new tokens[firstPara].constructor('div_close', 'div', -1)
+    const divClose = new TokenClass('div_close', 'div', -1)
     divClose.level = parentLevel + 1
     divClose.block = true
     copyMap(divClose, tokens[firstPara])
     result.push(divClose)
   }
-  
+
   return { tokens: result, listAttrs, listAttrContents, lastDdOffset }
 }
 
 /**
  * Move attributes from paragraph immediately after dl_close to dl_open
  * This supports markdown-it-attrs syntax for lists: {.className}
- * 
+ *
  * markdown-it-attrs applies attributes when there's a paragraph immediately
  * after the list containing only {.class} syntax.
- * 
+ *
  * Note: Individual dt/dd attributes are handled during DL conversion in Phase 0
  */
 export const moveParagraphAttributesToDL = (tokens) => {
-  let i = 0
-  while (i < tokens.length) {
-    if (tokens[i].type === 'dl_open') {
-      const dlOpen = tokens[i]
-      
-      // Use cached metadata if available, otherwise fallback to search
-      const dlMetadata = dlOpen._dlMetadata
-      const dlClose = dlMetadata ? findDLEndFast(tokens, i, dlMetadata) : findDLEnd(tokens, i)
-      
-      // Apply pending list attrs from Phase 0
-      if (dlOpen._pendingListAttrs && dlOpen._pendingListAttrs.length > 0) {
+  const dlEntries = []
+  for (let tokenIndex = 0; tokenIndex < tokens.length; tokenIndex++) {
+    const token = tokens[tokenIndex]
+    if (token.type === 'dl_open') {
+      dlEntries.push({ token, openIndex: tokenIndex })
+    }
+  }
+  if (dlEntries.length === 0) {
+    return
+  }
+
+  const carrierStarts = new Set()
+
+  // Process inner and later DLs first. Until carriers are removed in one final
+  // compaction, the set keeps a nested carrier from looking like a direct
+  // paragraph of its parent's DD.
+  for (let dlIndex = dlEntries.length - 1; dlIndex >= 0; dlIndex--) {
+    const entry = dlEntries[dlIndex]
+    const dlOpen = entry.token
+    const i = entry.openIndex
+
+    const dlMetadata = dlOpen._dlMetadata
+    let dlClose = dlMetadata?.closeOffset >= 0 ? i + dlMetadata.closeOffset : -1
+    if (dlClose < 0 || tokens[dlClose] !== dlMetadata?.closeToken) {
+      dlClose = dlMetadata?.closeToken
+        ? tokens.indexOf(dlMetadata.closeToken, i + 1)
+        : -1
+    }
+    if (dlClose === -1) {
+      dlClose = findDLEnd(tokens, i)
+    }
+
+    // Apply pending list attrs from Phase 0
+    if (dlOpen._pendingListAttrs && dlOpen._pendingListAttrs.length > 0) {
+      if (!dlOpen.attrs) {
+        dlOpen.attrs = []
+      }
+      dlOpen.attrs.push(...dlOpen._pendingListAttrs)
+      delete dlOpen._pendingListAttrs  // Clean up
+    }
+
+    // Pattern 1: Check if there's a paragraph immediately after dl_close
+    // markdown-it-attrs puts list attributes on this paragraph
+    if (dlClose + 1 < tokens.length && tokens[dlClose + 1].type === 'paragraph_open') {
+      const paraOpen = tokens[dlClose + 1]
+
+      if (paraOpen.attrs && paraOpen.attrs.length > 0) {
+        // Move attributes to dl_open
         if (!dlOpen.attrs) {
           dlOpen.attrs = []
         }
-        dlOpen.attrs.push(...dlOpen._pendingListAttrs)
-        delete dlOpen._pendingListAttrs  // Clean up
+        dlOpen.attrs.push(...paraOpen.attrs)
+        paraOpen.attrs = []
+
+        // Remove the paragraph tokens (paragraph_open, inline, paragraph_close)
+        const paraClose = dlClose + 3
+        if (tokens[paraClose] && tokens[paraClose].type === 'paragraph_close') {
+          carrierStarts.add(dlClose + 1)
+        }
       }
-      
-      // Pattern 1: Check if there's a paragraph immediately after dl_close
-      // markdown-it-attrs puts list attributes on this paragraph
-      if (dlClose + 1 < tokens.length && tokens[dlClose + 1].type === 'paragraph_open') {
-        const paraOpen = tokens[dlClose + 1]
-        
-        if (paraOpen.attrs && paraOpen.attrs.length > 0) {
-          // Move attributes to dl_open
-          if (!dlOpen.attrs) {
-            dlOpen.attrs = []
-          }
-          dlOpen.attrs.push(...paraOpen.attrs)
-          paraOpen.attrs = []
-          
-          // Remove the paragraph tokens (paragraph_open, inline, paragraph_close)
-          const paraClose = dlClose + 3
-          if (tokens[paraClose] && tokens[paraClose].type === 'paragraph_close') {
-            tokens.splice(dlClose + 1, 3)
+    }
+
+    // Pattern 2: Single-item DL with attrs on the last paragraph in dd
+    // Use cached item count if available
+    const isSingleItem = dlMetadata ? (dlMetadata.itemCount === 1) : (() => {
+      let dtCount = 0
+      const dtLevel = (dlOpen.level ?? 0) + 1
+      for (let j = i + 1; j < dlClose; j++) {
+        if (tokens[j].type === 'dt_open' && tokens[j].level === dtLevel) {
+          dtCount++
+        }
+      }
+      return dtCount === 1
+    })()
+
+    // If single-item DL, check last paragraph in last dd
+    if (isSingleItem) {
+      let lastDdOpen = dlMetadata?.lastDdOffset >= 0 ? i + dlMetadata.lastDdOffset : -1
+      if (lastDdOpen < 0 || tokens[lastDdOpen] !== dlMetadata?.lastDdToken) {
+        lastDdOpen = dlMetadata?.lastDdToken
+          ? tokens.indexOf(dlMetadata.lastDdToken, i + 1)
+          : -1
+      }
+      if (lastDdOpen === -1) {
+        const ddLevel = (dlOpen.level ?? 0) + 1
+        for (let j = dlClose - 1; j > i; j--) {
+          if (tokens[j].type === 'dd_open' && tokens[j].level === ddLevel) {
+            lastDdOpen = j
+            break
           }
         }
       }
-      
-      // Pattern 2: Single-item DL with attrs on the last paragraph in dd
-      // Use cached item count if available
-      const isSingleItem = dlMetadata ? (dlMetadata.itemCount === 1) : (() => {
-        let dtCount = 0
-        for (let j = i + 1; j < dlClose; j++) {
-          if (tokens[j].type === 'dt_open') {
-            dtCount++
+
+      if (lastDdOpen !== -1) {
+        const ddClose = findDDEnd(tokens, lastDdOpen)
+
+        // Ignore paragraphs inside nested blocks such as another description list.
+        const paragraphLevel = (tokens[lastDdOpen].level ?? 0) + 1
+        let lastParaOpen = -1
+        for (let j = ddClose - 1; j > lastDdOpen; j--) {
+          if (!carrierStarts.has(j) &&
+              tokens[j].type === 'paragraph_open' &&
+              tokens[j].level === paragraphLevel) {
+            lastParaOpen = j
+            break
           }
         }
-        return dtCount === 1
-      })()
-      
-      // If single-item DL, check last paragraph in last dd
-      if (isSingleItem) {
-        // Use cached lastDdOpen if available
-        let lastDdOpen = dlMetadata && dlMetadata.lastDdTokenIndex !== -1 
-          ? dlMetadata.lastDdTokenIndex 
-          : (() => {
-              for (let j = dlClose - 1; j > i; j--) {
-                if (tokens[j].type === 'dd_open') {
-                  return j
-                }
+
+        if (lastParaOpen !== -1) {
+          const paraOpen = tokens[lastParaOpen]
+          const paraInline = tokens[lastParaOpen + 1]
+
+          // Check if paragraph has attrs and content is just whitespace or {.attrs} pattern
+          // This indicates the attrs belong to the list, not the paragraph content
+          if (paraOpen.attrs && paraOpen.attrs.length > 0) {
+            let shouldMoveAttrs = false
+
+            // Check if inline content is empty or only contains whitespace
+            if (paraInline && paraInline.type === 'inline') {
+              const content = paraInline.content || ''
+              // If content is empty or only whitespace after removing {.attrs} patterns
+              const cleanedContent = content.replace(/\{[^}]+\}/g, '').trim()
+              if (!cleanedContent) {
+                shouldMoveAttrs = true
               }
-              return -1
-            })()
-        
-        if (lastDdOpen !== -1) {
-          const ddClose = findDDEnd(tokens, lastDdOpen)
-          
-          // Find last paragraph in this dd
-          let lastParaOpen = -1
-          for (let j = ddClose - 1; j > lastDdOpen; j--) {
-            if (tokens[j].type === 'paragraph_open') {
-              lastParaOpen = j
-              break
             }
-          }
-          
-          if (lastParaOpen !== -1) {
-            const paraOpen = tokens[lastParaOpen]
-            const paraInline = tokens[lastParaOpen + 1]
-            
-            // Check if paragraph has attrs and content is just whitespace or {.attrs} pattern
-            // This indicates the attrs belong to the list, not the paragraph content
-            if (paraOpen.attrs && paraOpen.attrs.length > 0) {
-              let shouldMoveAttrs = false
-              
-              // Check if inline content is empty or only contains whitespace
-              if (paraInline && paraInline.type === 'inline') {
-                const content = paraInline.content || ''
-                // If content is empty or only whitespace after removing {.attrs} patterns
-                const cleanedContent = content.replace(/\{[^}]+\}/g, '').trim()
-                if (!cleanedContent) {
-                  shouldMoveAttrs = true
-                }
+
+            if (shouldMoveAttrs) {
+              // Move attributes to dl_open
+              if (!dlOpen.attrs) {
+                dlOpen.attrs = []
               }
-              
-              if (shouldMoveAttrs) {
-                // Move attributes to dl_open
-                if (!dlOpen.attrs) {
-                  dlOpen.attrs = []
-                }
-                dlOpen.attrs.push(...paraOpen.attrs)
-                paraOpen.attrs = []
-                
-                // Clean up trailing newline from inline content
-                // (markdown-it-attrs removes {.simple} but leaves the newline)
-                if (paraInline && paraInline.content) {
-                  paraInline.content = paraInline.content.trimEnd()
-                  // Update child text nodes as well
-                  if (paraInline.children && paraInline.children.length > 0) {
-                    for (const child of paraInline.children) {
-                      if (child.type === 'text' && child.content) {
-                        child.content = child.content.trimEnd()
-                      }
+              dlOpen.attrs.push(...paraOpen.attrs)
+              paraOpen.attrs = []
+
+              // Clean up trailing newline from inline content
+              // (markdown-it-attrs removes {.simple} but leaves the newline)
+              if (paraInline && paraInline.content) {
+                paraInline.content = paraInline.content.trimEnd()
+                // Update child text nodes as well
+                if (paraInline.children && paraInline.children.length > 0) {
+                  for (const child of paraInline.children) {
+                    if (child.type === 'text' && child.content) {
+                      child.content = child.content.trimEnd()
                     }
                   }
                 }
@@ -875,33 +879,26 @@ export const moveParagraphAttributesToDL = (tokens) => {
           }
         }
       }
-      
-      // Clean up metadata after processing
-      if (dlMetadata) {
-        delete dlOpen._dlMetadata
-      }
-      
-      i = dlClose + 1
-    } else {
-      i++
     }
-  }
-}
 
-/**
- * Fast DL end finder using metadata hint
- */
-const findDLEndFast = (tokens, startIndex, metadata) => {
-  // Use hint from metadata to estimate end position
-  // Start searching from lastDdTokenIndex instead of from beginning
-  const searchStart = metadata.lastDdTokenIndex !== -1 ? metadata.lastDdTokenIndex : startIndex + 1
-  
-  for (let i = searchStart; i < tokens.length; i++) {
-    if (tokens[i].type === 'dl_close' && tokens[i].level === tokens[startIndex].level) {
-      return i
+    // Clean up metadata after processing
+    if (dlMetadata) {
+      delete dlOpen._dlMetadata
     }
   }
-  
-  // Fallback to full search if hint didn't work
-  return findDLEnd(tokens, startIndex)
+
+  if (carrierStarts.size > 0) {
+    let writeIndex = 0
+    for (let readIndex = 0; readIndex < tokens.length; readIndex++) {
+      if (carrierStarts.has(readIndex)) {
+        readIndex += 2
+        continue
+      }
+      if (writeIndex !== readIndex) {
+        tokens[writeIndex] = tokens[readIndex]
+      }
+      writeIndex++
+    }
+    tokens.length = writeIndex
+  }
 }
