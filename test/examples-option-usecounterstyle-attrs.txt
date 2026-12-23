@@ -8,3 +8,18 @@
 <li>Two</li>
 </ol>
 
+[Markdown]
+- ① {#forms}
+
+  提出書類
+- ② 送付先
+[HTML]
+<ol class="ol-circled-decimal">
+<li id="forms">
+<p>提出書類</p>
+</li>
+<li>
+<p>送付先</p>
+</li>
+</ol>
+

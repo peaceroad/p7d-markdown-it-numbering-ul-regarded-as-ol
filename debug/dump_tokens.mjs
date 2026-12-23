@@ -26,7 +26,9 @@ if (indexArg && Number.isNaN(testIndex)) {
 const { markdown } = extractMarkdownBlock(filePath, testIndex)
 
 const md = MarkdownIt({ html: true }).use(numberingPlugin)
-const rendered = md.render(markdown)
+const env = {}
+const tokens = md.parse(markdown, env)
+const rendered = md.renderer.render(tokens, md.options, env)
 
 console.log('--- Markdown ---')
 console.log(markdown)
@@ -34,7 +36,6 @@ console.log('--- Rendered HTML ---')
 console.log(rendered)
 
 console.log('--- Tokens ---')
-const tokens = md.parse(markdown, {})
 for (let i = 0; i < tokens.length; i++) {
   const tk = tokens[i]
   const entry = {
@@ -51,8 +52,7 @@ for (let i = 0; i < tokens.length; i++) {
     hidden: tk.hidden || false,
     _markerInfo: tk._markerInfo || undefined,
     _convertedFromBullet: tk._convertedFromBullet || undefined,
-    _parentIsLoose: tk._parentIsLoose || undefined,
-    _startOverride: tk._startOverride
+    _isLoose: tk._isLoose
   }
   console.log(JSON.stringify(entry, null, 2))
 }

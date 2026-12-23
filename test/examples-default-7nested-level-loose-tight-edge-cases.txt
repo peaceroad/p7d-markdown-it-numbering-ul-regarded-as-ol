@@ -33,6 +33,22 @@
 </ol>
 
 [Markdown]
+- 1. 親
+
+     補足
+- 2. 次
+[HTML]
+<ol type="1" class="ol-decimal" data-marker-suffix=".">
+<li>
+<p>親</p>
+<p>補足</p>
+</li>
+<li>
+<p>次</p>
+</li>
+</ol>
+
+[Markdown]
 - 1. Parent item
 
     - a. Child item a
@@ -125,5 +141,100 @@
 <li>Child should inherit loose</li>
 <li>Another child</li>
 </ol>
+</li>
+</ol>
+
+[Markdown]
+- 1. 下書き
+     ---
+- 2. 次の項目
+[HTML]
+<ol type="1" class="ol-decimal" data-marker-suffix=".">
+<li>
+<h2>下書き</h2>
+</li>
+<li>次の項目</li>
+</ol>
+
+[Markdown]
+- 1. 引用を置く
+     >
+
+- 2. 次の項目
+[HTML]
+<ol type="1" class="ol-decimal" data-marker-suffix=".">
+<li>
+<p>引用を置く</p>
+<blockquote></blockquote>
+</li>
+<li>
+<p>次の項目</p>
+</li>
+</ol>
+
+[Markdown]
+- 親
+  - 子
+    - 孫
+
+      孫の第2段落
+
+      孫の第3段落
+    - 別の孫
+
+    子の補足
+  - 別の子
+
+  親の補足
+- 別の親
+[HTML]
+<ul>
+<li>
+<p>親</p>
+<ul>
+<li>
+<p>子</p>
+<ul>
+<li>
+<p>孫</p>
+<p>孫の第2段落</p>
+<p>孫の第3段落</p>
+</li>
+<li>
+<p>別の孫</p>
+</li>
+</ul>
+<p>子の補足</p>
+</li>
+<li>
+<p>別の子</p>
+</li>
+</ul>
+<p>親の補足</p>
+</li>
+<li>
+<p>別の親</p>
+</li>
+</ul>
+
+[Markdown]
+1. 原稿
+   - 1. 本文
+
+   - 2) 図版
+2. 索引
+[HTML]
+<ol type="1" class="ol-decimal" data-marker-suffix=".">
+<li>
+<p>原稿</p>
+<ol type="1" class="ol-decimal" data-marker-suffix=".">
+<li>本文</li>
+</ol>
+<ol type="1" start="2" class="ol-decimal" data-marker-suffix=")">
+<li>図版</li>
+</ol>
+</li>
+<li>
+<p>索引</p>
 </li>
 </ol>

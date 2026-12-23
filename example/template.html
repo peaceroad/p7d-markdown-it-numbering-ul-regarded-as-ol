@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>リストの変換例 | Numbering UL</title>
+  <style>/* list styles */</style>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f5f7f8; color: #192d32; font: 16px/1.7 system-ui, sans-serif; }
+    header, main { width: min(1220px, 94%); margin: auto; }
+    header { display: flex; align-items: baseline; gap: 0 1em; flex-wrap: wrap; padding: 24px 0; }
+    header h1, nav h2, article > h2, section > h3, #source, details pre { margin: 0; }
+    h1 { font-size: 1.35rem; }
+    header span, .index, #category { color: #536970; font: 0.85rem ui-monospace, monospace; }
+    main { display: grid; grid-template-columns: 265px minmax(0, 1fr); gap: 32px; padding-bottom: 48px; }
+    nav { position: sticky; top: 16px; align-self: start; max-height: calc(100dvh - 32px); overflow-y: auto; padding: 4px 12px 4px 4px; }
+    nav h2 { font-size: 0.84rem; color: #526a70; margin: 0 0 8px; }
+    nav h2:not(:first-child) { margin-top: 20px; }
+    nav a { display: flex; align-items: baseline; gap: 10px; padding: 6px 8px; border-radius: 6px; text-decoration: none; color: inherit; font-size: 0.92rem; }
+    .catalog { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+    .catalog a { justify-content: center; align-items: center; border: 1px solid #d7dfe0; background: white; font-size: 1.12rem; padding: 4px 0; }
+    nav a:hover { background: #e8eeef; }
+    nav a[aria-current] { background: #d8efea; color: #005d54; font-weight: 700; border-color: #007567; }
+    nav a[aria-current] .index { color: inherit; }
+    #jump { display: none; }
+    #title { font-size: 1.55rem; }
+    #category { margin: 4px 0; overflow-wrap: anywhere; }
+    #note { margin: 4px 0 16px; color: #455b61; }
+    pre { font: 0.92rem/1.65 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .source { padding: 14px 20px; border-radius: 10px; color: #f6fbff; background: #19353c; }
+    .source h3 { color: #9eddd2; font-size: 0.86rem; margin-bottom: 6px; }
+    .controls { display: flex; align-items: center; gap: 10px 20px; flex-wrap: wrap; margin: 18px 0 10px; }
+    select { font: inherit; max-width: 100%; padding: 5px 10px; color: inherit; background: white; border: 1px solid #99abad; border-radius: 6px; }
+    input { accent-color: #007567; inline-size: 1.1em; block-size: 1.1em; vertical-align: middle; }
+    #config { color: #075e56; margin: 0 0 16px; }
+    #gallery:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 14px; }
+    #gallery h3 { padding: 0; }
+    #gallery a { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 14px; color: #005d54; background: #d8efea; font-weight: 700; font-size: 0.94rem; text-decoration: none; }
+    #gallery a::after { content: "›"; font-size: 1.2rem; }
+    #gallery a:hover { text-decoration: underline; }
+    #gallery a:focus-visible { outline-offset: -3px; }
+    #gallery ol { margin-block: 12px; }
+    .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .panel, details { border: 1px solid #d7dfe0; border-radius: 10px; background: white; overflow: hidden; }
+    .panel > h3, summary { padding: 10px 16px; font-size: 0.94rem; }
+    .panel > h3 { background: #ecf0f1; }
+    .panel:last-child > h3 { background: #d8efea; color: #005d54; }
+    .output { padding: 0 16px; overflow-wrap: anywhere; }
+    /* Leave room for the ten-digit example even with the list CSS off. */
+    .output ol[start="2147483647"] { --numbering-gutter: 13ch; padding-inline-start: 13ch; }
+    details { margin-top: 16px; }
+    summary { font-weight: bold; cursor: pointer; }
+    details .pair { border-top: 1px solid #d7dfe0; padding: 14px 16px; }
+    details h3 { color: #51666b; font-size: 0.9rem; margin-bottom: 8px; }
+    details pre { font-size: 0.84rem; }
+    @media (max-width: 980px) {
+      main { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+      header { padding: 18px 0 10px; }
+      nav { display: none; }
+      #jump { display: block; width: 100%; }
+    }
+    @media (max-width: 720px) {
+      .pair { grid-template-columns: minmax(0, 1fr); }
+      #title { font-size: 1.3rem; }
+      .controls { gap: 10px; }
+      .controls label { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>リストの変換例</h1>
+    <span>markdown-it / Numbering UL</span>
+  </header>
+  <main>
+    <nav aria-label="変換例"></nav>
+    <select id="jump" aria-label="変換例を選ぶ"></select>
+    <article>
+      <p id="category"></p>
+      <h2 id="title" tabindex="-1"></h2>
+      <p id="note"></p>
+      <section id="input" class="source">
+        <h3>Markdown</h3>
+        <pre id="source"></pre>
+      </section>
+      <div class="controls">
+        <label>表記 <select id="pattern"></select></label>
+        <label>設定 <select id="mode"></select></label>
+        <label><input id="styles" type="checkbox" checked> <span id="css"></span> を適用</label>
+      </div>
+      <pre id="config"></pre>
+      <div id="gallery" hidden></div>
+      <div id="comparison">
+        <div class="pair">
+          <section class="panel">
+            <h3>markdown-it 標準</h3>
+            <div class="output" id="original"></div>
+          </section>
+          <section class="panel" aria-live="polite">
+            <h3>プラグイン適用後</h3>
+            <div class="output" id="result"></div>
+          </section>
+        </div>
+        <details>
+          <summary>生成された HTML</summary>
+          <div class="pair">
+            <section><h3>markdown-it 標準</h3><pre id="original-html"></pre></section>
+            <section><h3>プラグイン適用後</h3><pre id="result-html"></pre></section>
+          </div>
+        </details>
+      </div>
+    </article>
+  </main>
+  <script type="application/json" id="examples"><!-- examples --></script>
+  <script>
+    const get = id => document.getElementById(id)
+    const examples = JSON.parse(get('examples').textContent)
+    const mode = get('mode')
+    const styles = get('styles')
+    const nav = document.querySelector('nav')
+    const jump = get('jump')
+    const pattern = get('pattern')
+    const gallery = get('gallery')
+    const catalog = examples.filter(item => item.symbol)
+    const formCount = catalog.reduce((total, item) => total + item.forms.length, 0)
+    const overview = {
+      id: 'all', group: 'マーカー一覧', title: '全' + catalog.length + '種類のマーカー',
+      note: '各見出しを選ぶと、入力と変換結果を確認できます。括弧や区切り記号を含めて' + formCount + '通りの表記があります。',
+      modes: catalog[0].modes, forms: []
+    }
+    const links = new Map()
+
+    function addLink(parent, id, text) {
+      const link = document.createElement('a')
+      link.href = '#' + id
+      link.textContent = text
+      parent.append(link)
+      links.set(id, link)
+      return link
+    }
+
+    jump.append(new Option(overview.title, overview.id))
+    for (const { id, group, title, symbol } of examples) {
+      let options = jump.lastElementChild
+      if (options.label !== group) {
+        options = document.createElement('optgroup')
+        options.label = group
+        jump.append(options)
+        const heading = document.createElement('h2')
+        const list = document.createElement('div')
+        if (symbol) {
+          addLink(heading, overview.id, group + '（' + catalog.length + '種類）')
+          list.className = 'catalog'
+        } else {
+          heading.textContent = group
+        }
+        nav.append(heading, list)
+      }
+      const label = (symbol || id.padStart(2, '0')) + '　' + title
+      options.append(new Option(label, id))
+      const link = addLink(nav.lastElementChild, id, symbol || title)
+      if (symbol) {
+        link.title = title
+        link.setAttribute('aria-label', label)
+      } else {
+        const number = document.createElement('span')
+        number.className = 'index'
+        number.textContent = id.padStart(2, '0')
+        link.prepend(number)
+      }
+    }
+
+    const cards = catalog.map(({ id, title }) => {
+      const card = document.createElement('section')
+      card.className = 'panel'
+      const heading = document.createElement('h3')
+      const link = document.createElement('a')
+      link.href = '#' + id
+      link.textContent = title
+      heading.append(link)
+      const body = document.createElement('div')
+      body.className = 'output'
+      card.append(heading, body)
+      gallery.append(card)
+      return body
+    })
+
+    let current
+    function showOptions(options) {
+      const pairs = Object.entries(options).map(([key, value]) => key + ': ' + JSON.stringify(value))
+      return pairs.length ? ', { ' + pairs.join(', ') + ' }' : ''
+    }
+
+    function showMode() {
+      const { options, attrs } = current.modes[mode.selectedIndex]
+      get('config').textContent = 'md.use(numbering' + showOptions(options) + ')' +
+        (attrs ? '.use(attrs' + showOptions(attrs) + ')' : '')
+      if (current === overview) {
+        cards.forEach((body, i) => {
+          body.innerHTML = catalog[i].forms[0].results[mode.selectedIndex]
+        })
+      } else {
+        const html = current.forms[pattern.selectedIndex].results[mode.selectedIndex]
+        get('result').innerHTML = html
+        get('result-html').textContent = html
+      }
+      applyStyles()
+    }
+
+    function applyStyles() {
+      const output = current === overview ? gallery : get('result')
+      const base = !!output.querySelector('.li-num, dl')
+      const counter = !!current.modes[mode.selectedIndex].options.useCounterStyle
+      const files = [base && 'default.css', counter && 'counter-styles.css'].filter(Boolean)
+      get('css').textContent = files.join(' + ')
+      styles.parentElement.hidden = !files.length
+      output.classList.toggle('numbering-lists', styles.checked && base)
+      output.classList.toggle('numbering-counters', styles.checked && counter)
+    }
+
+    function showForm() {
+      if (current !== overview) {
+        const { source, original } = current.forms[pattern.selectedIndex]
+        get('source').textContent = source
+        get('original').innerHTML = original
+        get('original-html').textContent = original
+      }
+      showMode()
+    }
+
+    function showExample() {
+      const next = examples.find(item => item.id === location.hash.slice(1)) ?? overview
+      const modeIndex = current?.group === overview.group && next.group === overview.group ? mode.selectedIndex : 0
+      current = next
+      jump.value = current.id
+      const active = links.get(current.id)
+      nav.querySelector('[aria-current]')?.removeAttribute('aria-current')
+      active.setAttribute('aria-current', 'page')
+      if (nav.clientHeight) {
+        if (active.offsetTop < nav.scrollTop) nav.scrollTop = active.offsetTop
+        if (active.offsetTop + active.offsetHeight > nav.scrollTop + nav.clientHeight) {
+          nav.scrollTop = active.offsetTop + active.offsetHeight - nav.clientHeight
+        }
+      }
+      const fromGallery = gallery.contains(document.activeElement)
+      const all = current === overview
+      gallery.hidden = !all
+      get('input').hidden = get('comparison').hidden = all
+      get('category').hidden = all
+      get('category').textContent = current.group + ' / ' + current.id
+      get('title').textContent = current.title
+      get('note').textContent = current.note ??
+        '「すべて span」では入力の括弧や区切り記号も表示します。CSS カウンターではスタイルシートが表記を決めます。'
+      pattern.parentElement.hidden = current.forms.length <= 1
+      pattern.replaceChildren(...current.forms.map(({ label }) => new Option(label || '')))
+      mode.replaceChildren(...current.modes.map(({ name }) => new Option(name)))
+      mode.selectedIndex = modeIndex
+      showForm()
+      if (fromGallery) get('title').focus()
+      window.scrollTo(0, 0)
+    }
+
+    addEventListener('hashchange', showExample)
+    jump.addEventListener('change', () => { location.hash = jump.value })
+    pattern.addEventListener('change', showForm)
+    mode.addEventListener('change', showMode)
+    styles.addEventListener('change', applyStyles)
+    showExample()
+  </script>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import markdownit from 'markdown-it'
 import mditAttrs from 'markdown-it-attrs'
 import mditNumberingUlRegardedAsOl from '../../index.js'
@@ -40,7 +41,7 @@ const generateMixedContent = (size) => {
   for (let i = 1; i <= size; i++) {
     if (i % 3 === 0) {
       // Description list
-      content += `- **Mixed Term ${i}**  \nDescription content\n\n`
+      content += `+ **Mixed Term ${i}**  \nDescription content\n\n`
     } else if (i % 2 === 0) {
       // Numbered list with roman numerals
       content += `- i. Roman item ${i}\n- ii. Another roman item\n\n`
@@ -90,8 +91,14 @@ const testPerformance = (testName, contentGenerator, size, options = {}) => {
   console.log(`📊 ${testName} (${size} items)`)
   console.log(`   Content size: ${content.length} chars`)
   
-  // Warm-up run
-  md.render(content)
+  // Verify the intended conversions before timing the workload.
+  const result = md.render(content)
+  if (contentGenerator === generateDescriptionList) {
+    assert.equal((result.match(/<dt>/g) || []).length, size)
+  } else if (contentGenerator === generateMixedContent) {
+    assert.equal((result.match(/<dl>/g) || []).length, Math.floor(size / 3))
+    assert.match(result, /<ol /)
+  }
   
   // Performance measurement
   const iterations = 10
@@ -99,7 +106,7 @@ const testPerformance = (testName, contentGenerator, size, options = {}) => {
   
   for (let i = 0; i < iterations; i++) {
     const startTime = performance.now()
-    const result = md.render(content)
+    md.render(content)
     const endTime = performance.now()
     times.push(endTime - startTime)
   }
@@ -115,8 +122,9 @@ const testPerformance = (testName, contentGenerator, size, options = {}) => {
   console.log(`   🐌 Worst: ${maxTime.toFixed(2)}ms`)
   console.log(`   📈 Std Dev: ${stdDev.toFixed(2)}ms`)
   
-  // Memory usage estimation
-  const result = md.render(content)
+  times.sort((a, b) => a - b)
+  const median = (times[iterations / 2 - 1] + times[iterations / 2]) / 2
+  console.log(`   Median: ${median.toFixed(2)}ms`)
   console.log(`   📏 Output size: ${result.length} chars`)
   console.log(`   🔀 Compression ratio: ${(result.length / content.length).toFixed(2)}x`)
   console.log('')
@@ -131,73 +139,6 @@ const testPerformance = (testName, contentGenerator, size, options = {}) => {
     contentSize: content.length,
     outputSize: result.length
   }
-}
-
-// Test comparison between integrated vs separate processing
-const testIntegrationBenefit = (size) => {
-  console.log(`🔬 Integration Benefit Analysis (${size} mixed items)`)
-  
-  // Simulate old approach with separate processing
-  const simulateOldApproach = (content) => {
-    const md = markdownit({ html: true, breaks: false })
-    md.use(mditAttrs)
-    
-    // Simulate multiple separate processing passes
-    const startTime = performance.now()
-    
-    // Pass 1: Description list processing
-    let tokens = md.parse(content, {})
-    
-    // Pass 2: Numbering processing  
-    tokens = md.parse(content, {})
-    
-    // Pass 3: Final rendering
-    const result = md.render(content)
-    
-    const endTime = performance.now()
-    return { time: endTime - startTime, result }
-  }
-  
-  // New integrated approach
-  const testIntegratedApproach = (content) => {
-    const md = markdownit({ html: true, breaks: false })
-    md.use(mditAttrs)
-    md.use(mditNumberingUlRegardedAsOl, {
-      descriptionList: true,
-      unremoveUlNest: false
-    })
-    
-    const startTime = performance.now()
-    const result = md.render(content)
-    const endTime = performance.now()
-    
-    return { time: endTime - startTime, result }
-  }
-  
-  const content = generateMixedContent(size)
-  
-  // Test old approach (simulated)
-  const oldResults = []
-  for (let i = 0; i < 5; i++) {
-    oldResults.push(simulateOldApproach(content).time)
-  }
-  const oldAvg = oldResults.reduce((a, b) => a + b, 0) / oldResults.length
-  
-  // Test new integrated approach
-  const newResults = []
-  for (let i = 0; i < 5; i++) {
-    newResults.push(testIntegratedApproach(content).time)
-  }
-  const newAvg = newResults.reduce((a, b) => a + b, 0) / newResults.length
-  
-  const improvement = ((oldAvg - newAvg) / oldAvg * 100)
-  
-  console.log(`   📊 Simulated old approach: ${oldAvg.toFixed(2)}ms`)
-  console.log(`   🚀 New integrated approach: ${newAvg.toFixed(2)}ms`)
-  console.log(`   📈 Performance improvement: ${improvement.toFixed(1)}%`)
-  console.log('')
-  
-  return { oldAvg, newAvg, improvement }
 }
 
 // Run comprehensive performance tests
@@ -237,14 +178,6 @@ const runPerformanceTests = () => {
     results.push(testPerformance('Complex Nested', generateComplexNestedList, size, { descriptionList: true }))
   }
   
-  // Test 5: Integration benefit analysis
-  console.log('🔬 Integration Benefit Analysis')
-  console.log('-'.repeat(50))
-  const integrationResults = []
-  for (const size of [100, 250, 500]) {
-    integrationResults.push(testIntegrationBenefit(size))
-  }
-  
   // Summary report
   console.log('=' .repeat(70))
   console.log('📋 PERFORMANCE SUMMARY REPORT')
@@ -263,21 +196,12 @@ const runPerformanceTests = () => {
     })
   })
   
-  // Integration benefits summary
-  console.log(`\n🚀 Integration Benefits:`)
-  integrationResults.forEach((result, index) => {
-    const size = [100, 250, 500][index]
-    console.log(`   ${size} items: ${result.improvement.toFixed(1)}% faster`)
-  })
-  
   // Overall statistics
   const allTimes = results.map(r => r.avgTime)
   const totalAvg = allTimes.reduce((a, b) => a + b, 0) / allTimes.length
-  const overallImprovement = integrationResults.reduce((sum, r) => sum + r.improvement, 0) / integrationResults.length
   
   console.log(`\n📈 Overall Statistics:`)
   console.log(`   Average processing time: ${totalAvg.toFixed(2)}ms`)
-  console.log(`   Average integration benefit: ${overallImprovement.toFixed(1)}%`)
   console.log(`   Tests completed: ${results.length}`)
   
   console.log('\n' + '=' .repeat(70))

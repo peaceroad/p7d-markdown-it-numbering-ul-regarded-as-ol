@@ -1,11 +1,13 @@
-// Main plugin entry point - simplified workflow
-import { processDescriptionList, moveParagraphAttributesToDL } from './src/phase0-description-list.js'
+import { startsWithTerm, processDescriptionList } from './src/phase0-description-list.js'
+import { prepareOrderedAttributes, finishAttributeTargets } from './src/attribute-helpers.js'
+import { moveParagraphAttributesToDL } from './src/description-list-attrs.js'
 import { analyzeListStructure } from './src/phase1-analyze.js'
-import { convertLists } from './src/phase2-convert.js'
+import { convertLists, hideEmptyCounterParagraphs } from './src/phase2-convert.js'
 import { addAttributes } from './src/phase3-attributes.js'
 import { processHtmlBlocks } from './src/phase4-html-blocks.js'
 import { generateSpans } from './src/phase5-spans.js'
-import { normalizeLiteralOrderedLists } from './src/preprocess-literal-lists.js'
+import { registerLiteralLists } from './src/preprocess-literal-lists.js'
+import { buildListCloseIndexMap } from './src/list-helpers.js'
 
 const INSTALL_FLAG = Symbol.for('@peaceroad/markdown-it-numbering-ul-regarded-as-ol/installed')
 
@@ -29,9 +31,13 @@ const mditNumberingUl = (md, option) => {
     throw new Error('@peaceroad/markdown-it-numbering-ul-regarded-as-ol is already registered on this markdown-it instance')
   }
 
-  const opt = {
-    ...DEFAULT_OPTIONS,
-    ...option
+  const opt = { ...DEFAULT_OPTIONS }
+  for (const [name, value] of Object.entries(option ?? {})) {
+    if (value === undefined || !Object.hasOwn(DEFAULT_OPTIONS, name)) continue
+    if (typeof DEFAULT_OPTIONS[name] === 'boolean' && typeof value !== 'boolean') {
+      throw new TypeError(name + ' must be a boolean')
+    }
+    opt[name] = value
   }
 
   const normalizedMarkerSpanClass = typeof opt.markerSpanClass === 'string'
@@ -46,105 +52,89 @@ const mditNumberingUl = (md, option) => {
       opt.descriptionListAttrs !== false) {
     throw new Error('descriptionListAttrs must be "delegate", "parse", or false')
   }
-  opt._hasMarkdownItAttrs = false
-  const descriptionListEnabled = !!(opt.descriptionList || opt.descriptionListWithDiv)
+  const orderedLists = Symbol('orderedLists')
+  const pendingAttrs = Symbol('pendingAttrs')
+  const pendingSpans = Symbol('pendingSpans')
+  const pendingCounters = Symbol('pendingCounters')
+  const descriptionListEnabled = opt.descriptionList || opt.descriptionListWithDiv
 
-  const addRuleAfter = (ruler, afterName, ruleName, fn) => {
-    try {
-      ruler.after(afterName, ruleName, fn)
-    } catch {
-      ruler.push(ruleName, fn)
-    }
-  }
-  const hasRule = (ruler, ruleName) => {
-    const rules = ruler?.__rules__
-    return Array.isArray(rules) && rules.some(rule => rule?.name === ruleName && rule.enabled !== false)
-  }
+  const activeCoreRule = name =>
+    md.core.ruler.__rules__?.find(rule => rule.name === name && rule.enabled)?.fn
 
-  const dlProcessor = (state) => {
-    if (!descriptionListEnabled) {
-      return
+  // A bullet whose first paragraph starts with ** cannot supply a number
+  // or be flattened. Still inspect its descendants for lists and HTML.
+  const needsListProcessing = (token, i, tokens) => {
+    if (token.type === 'bullet_list_open') {
+      return !descriptionListEnabled || !startsWithTerm(tokens, i)
     }
-
-    if (opt.descriptionListAttrs === 'delegate') {
-      opt._hasMarkdownItAttrs = hasRule(md.core.ruler, 'curly_attributes')
-      try {
-        processDescriptionList(state.tokens, opt)
-      } finally {
-        opt._hasMarkdownItAttrs = false
-      }
-    } else {
-      processDescriptionList(state.tokens, opt)
-    }
+    return token.type === 'ordered_list_open' || (token.type === 'html_block' && token.level > 0)
   }
 
   const listProcessor = (state) => {
     const tokens = state.tokens
-    let hasAnyList = false
-    let hasNestedHtmlBlock = false
-    for (let i = 0; i < tokens.length; i++) {
-      const token = tokens[i]
-      const type = token?.type
-      if (!hasAnyList && (type === 'bullet_list_open' || type === 'ordered_list_open')) {
-        hasAnyList = true
-      }
-      if (!hasNestedHtmlBlock && type === 'html_block' && token.level > 0) {
-        hasNestedHtmlBlock = true
-      }
-      if (hasAnyList && hasNestedHtmlBlock) {
-        break
-      }
-    }
-    if (!hasAnyList) {
-      return
-    }
+    if (!tokens.some(needsListProcessing)) return
 
-    // Normalize literal nested ordered lists (markdown-it only creates nested lists when they start at 1)
-    if (opt.enableLiteralNumberingFix) {
-      normalizeLiteralOrderedLists(tokens, opt, state)
-    }
+    // Child edits are folded into their parents before the document changes.
+    const closeMap = buildListCloseIndexMap(tokens, opt.unremoveUlNest ? undefined : state.src)
+    const listInfos = analyzeListStructure(tokens, closeMap)
+    const counterParagraphs = opt.useCounterStyle ? [] : null
+    const hasOrderedList = convertLists(tokens, listInfos, opt, closeMap, counterParagraphs)
+    if (counterParagraphs?.length) state[pendingCounters] = counterParagraphs
 
-    // ===== PHASE 1: List Structure Analysis =====
-    // Analyze marker detection and structure without token conversion
-    const listInfos = analyzeListStructure(tokens)
-
-    // ===== PHASE 2: Token Conversion =====
-    // Convert bullet_list to ordered_list based on Phase1 analysis
-    // Note: simplifyNestedBulletLists removes tokens, changing indices
-    const hasOrderedList = convertLists(tokens, listInfos, opt)
-
-    // ===== PHASE 3: Add Attributes =====
-    // Add type, class, data-* attributes to converted lists
-    // Use markerInfo stored on list tokens (safe after Phase2 mutations)
+    // Flattening changes indices. Subsequent phases use metadata on live tokens.
     if (hasOrderedList) {
-      addAttributes(tokens, opt)
+      state[orderedLists] = true
+      if (addAttributes(tokens, opt)) state[pendingSpans] = true
     }
-
-    // ===== PHASE 4: HTML Block Processing =====
-    // Remove indents from HTML blocks in lists and normalize line breaks
-    if (hasNestedHtmlBlock) {
-      processHtmlBlocks(state)
-    }
-
-    // ===== PHASE 5: Span Generation =====
-    // Generate marker spans for custom markers or in alwaysMarkerSpan mode
-    if (hasOrderedList && !opt.useCounterStyle) {
-      generateSpans(tokens, opt)
-    }
-
+    if (closeMap.hasNestedHtmlBlock) processHtmlBlocks(state)
   }
 
-  md.core.ruler.before('inline', 'numbering_dl_parser', dlProcessor)
-  md.core.ruler.after('numbering_dl_parser', 'numbering_ul_phases', listProcessor)
+  if (opt.enableLiteralNumberingFix) registerLiteralLists(md)
+  // Reference definitions are real blocks for list tightness. Keep their maps
+  // until flattening is complete, then let the host strip them before inline.
+  const listAnchor = activeCoreRule('strip_references') ? 'strip_references' : 'inline'
+  md.core.ruler.before(listAnchor, 'numbering_ul_phases', listProcessor)
 
-  // Description list: Move paragraph attributes to dl and add custom renderers
-  if (descriptionListEnabled && opt.descriptionListAttrs !== false) {
-    // Move paragraph attributes to dl (after inline and any attribute plugins)
-    const dlAttrProcessor = (state) => {
-      moveParagraphAttributesToDL(state.tokens)
-    }
+  // strong-ja can finish emphasis pairing in a core rule. When installed
+  // later, it inserts that rule directly after inline, before this one.
+  const emphasisRule = activeCoreRule('strong_ja_token_postprocess')
+    ? 'strong_ja_token_postprocess' : 'inline'
+  const parserRule = descriptionListEnabled ? 'numbering_dl_parser' : 'numbering_ol_parser'
+  const attrsRule = descriptionListEnabled ? 'numbering_dl_attrs' : 'numbering_ol_attrs'
+  md.core.ruler.after(emphasisRule, parserRule, state => {
+    if (!descriptionListEnabled && !state[orderedLists]) return
+    const attrs = activeCoreRule('curly_attributes')
+    if (!descriptionListEnabled && !attrs) return
+    const options = { ...opt, _attrsRule: attrs, _md: md, _source: state.src }
+    if (descriptionListEnabled) processDescriptionList(state.tokens, options)
+    if (attrs && state[orderedLists]) prepareOrderedAttributes(state.tokens, options)
+    if (options._pendingAttrs) state[pendingAttrs] = options._pendingAttrs
+  })
 
-    addRuleAfter(md.core.ruler, 'curly_attributes', 'numbering_dl_attrs', dlAttrProcessor)
+  // markdown-it-attrs installs before linkify in either registration order.
+  // Finish before text_join can merge the consumed attribute token with text.
+  md.core.ruler.before('text_join', attrsRule, state => {
+    const pending = state[pendingAttrs]
+    if (!pending) return
+    delete state[pendingAttrs]
+    finishAttributeTargets(pending)
+    if (descriptionListEnabled) moveParagraphAttributesToDL(state.tokens, pending)
+  })
+
+  // Finish markers after attribute rules have consumed text and set counters.
+  if (opt.useCounterStyle) {
+    md.core.ruler.before('text_join', 'numbering_ul_counters', state => {
+      const paragraphs = state[pendingCounters]
+      if (!paragraphs) return
+      delete state[pendingCounters]
+      hideEmptyCounterParagraphs(paragraphs)
+    })
+  } else {
+    md.core.ruler.before('text_join', 'numbering_ul_spans', state => {
+      if (!state[pendingSpans]) return
+      delete state[pendingSpans]
+      generateSpans(state.tokens, opt)
+    })
   }
 
   // Mark installation only after validation and rule registration succeed. In

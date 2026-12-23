@@ -1,0 +1,54 @@
+/* Only a list's own marker spans replace native numbering. An explicit
+   role or the markers of a nested list must not affect the parent. */
+:where(.numbering-lists) ol:where(:has(
+  > li > span.li-num[aria-hidden="true"]:first-child,
+  > li > :is(p, h1, h2, h3, h4, h5, h6):first-child > span.li-num[aria-hidden="true"]:first-child
+)) {
+  --_numbering-space: var(--numbering-gutter, 3.5em);
+  list-style: none;
+  padding-inline-start: var(--_numbering-space);
+
+  /* Enclosed markers occupy one character even in a nested list. */
+  &:is(
+    .ol-circled-decimal, .ol-filled-circled-decimal, .ol-squared-decimal,
+    .ol-circled-lower-latin, .ol-circled-upper-latin, .ol-filled-circled-upper-latin,
+    .ol-squared-upper-latin, .ol-filled-squared-upper-latin
+  ) {
+    --_numbering-space: var(--numbering-gutter, 2.5em);
+  }
+
+  /* A later label can be （十一） even when the first one is 一、. */
+  &:is(.ol-japanese-informal, .ol-fullwidth-decimal) {
+    --_numbering-space: var(--numbering-gutter, 4.5em);
+  }
+
+  /* Let wide labels take up space on the first line without overlapping text. */
+  @supports (float: inline-start) and (min-block-size: 1lh) {
+    & > li {
+      min-block-size: 1lh;
+    }
+
+    & > li > span.li-num[aria-hidden="true"]:first-child,
+    & > li > :is(p, h1, h2, h3, h4, h5, h6):first-child > span.li-num[aria-hidden="true"]:first-child {
+      float: inline-start;
+      min-inline-size: calc(var(--_numbering-space) - 0.4em);
+      margin-inline-start: calc(-1 * var(--_numbering-space));
+      margin-inline-end: 0.4em;
+      text-align: end;
+      white-space: nowrap;
+    }
+  }
+}
+
+/* Keep each term close to the first block of its description. */
+:where(.numbering-lists) dt {
+  font-weight: bold;
+}
+
+:where(.numbering-lists) dd {
+  margin-block-end: 0.75em;
+}
+
+:where(.numbering-lists dd) > :where(p, ol, ul, dl, pre, blockquote):first-child {
+  margin-block-start: 0;
+}

@@ -1045,9 +1045,9 @@ function level3() {
 <li>
 <p>Level 1 - Numbers with parentheses</p>
 <h2>heading</h2>
-<div>
+  <div>
 <p>Final level content.</p>
-</div>
+  </div>
 </li>
 </ol>
 
@@ -1065,9 +1065,9 @@ function level3() {
 <li>
 <p>Level 1 - Numbers with parentheses</p>
 <h2>heading</h2>
-<div>
-Final level content.
-</div>
+  <div>
+  Final level content.
+  </div>
 </li>
 </ol>
 
@@ -1085,9 +1085,9 @@ Final level content.
 <li>
 <p>Level 1 - Numbers with parentheses</p>
 <h2>heading</h2>
-<section class="section">
-Final level content.
-</section>
+  <section class="section">
+  Final level content.
+  </section>
 </li>
 </ol>
 

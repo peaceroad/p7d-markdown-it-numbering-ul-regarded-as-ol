@@ -7,7 +7,12 @@ import mditAttrs from 'markdown-it-attrs'
 import mditDeflist from 'markdown-it-deflist'
 import mditStrongJa from '@peaceroad/markdown-it-strong-ja'
 import { detectMarkerType, detectSequencePattern, getSymbolForNumber } from '../src/types-utility.js'
-import { moveParagraphAttributesToDL } from '../src/phase0-description-list.js'
+import { moveParagraphAttributesToDL } from '../src/description-list-attrs.js'
+import { addAttributes } from '../src/phase3-attributes.js'
+import { checkStructure } from './check-structure.js'
+import './list-structure.js'
+import './description-attributes.js'
+import './nested-boundaries.js'
 
 let __dirname = path.dirname(new URL(import.meta.url).pathname)
 const isWindows = (process.platform === 'win32')
@@ -29,6 +34,19 @@ assert.throws(
   /descriptionListAttrs must be "delegate", "parse", or false/,
   'descriptionListAttrs must reject ambiguous boolean values'
 )
+
+for (const key of [
+  'descriptionList', 'descriptionListWithDiv', 'unremoveUlNest', 'alwaysMarkerSpan',
+  'hasListStyleNone', 'omitMarkerMetadata', 'useCounterStyle', 'addMarkerStyleToClass',
+  'enableLiteralNumberingFix'
+]) {
+  const parser = mdit()
+  assert.throws(() => parser.use(mditNumberingUl, { [key]: 'false' }), new RegExp(key))
+  assert.doesNotThrow(() => parser.use(mditNumberingUl, { [key]: false }))
+}
+// A shared configuration can include metadata such as the benchmark name.
+const sharedConfig = mdit().use(mditNumberingUl, { name: 'example', enableLiteralNumberingFix: undefined })
+assert.equal(sharedConfig.render('- Parent\n    2. Child'), mdit().render('- Parent\n    2. Child'))
 
 const reusableAfterInvalidSetup = mdit({ html: true })
 assert.throws(
@@ -83,6 +101,16 @@ assert.strictEqual(
   'unambiguous numeric markers should skip sequence classification'
 )
 
+assert.deepStrictEqual(detectSequencePattern(['I. one', 'J. two']), { type: 'upper-latin' })
+assert.deepStrictEqual(detectSequencePattern(['i. one', 'ii. two']), { type: 'upper-roman' })
+assert.deepStrictEqual(detectSequencePattern(Array(100).fill('イ． item')), { type: 'katakana-iroha' })
+assert.deepStrictEqual(detectSequencePattern(['i. one', 'x. two', 'j. three']), { type: 'lower-latin' })
+const brokenSequence = ['i. one', '2. two', 'unused']
+Object.defineProperty(brokenSequence, 2, {
+  get() { assert.fail('a failed Latin and Roman sequence must stop at the mismatch') }
+})
+assert.strictEqual(detectSequencePattern(brokenSequence), null)
+
 assert.strictEqual(getSymbolForNumber('lower-latin', 27), 'aa')
 assert.strictEqual(getSymbolForNumber('upper-latin', 28), 'AB')
 assert.strictEqual(getSymbolForNumber('circled-upper-latin', 27), null)
@@ -92,6 +120,34 @@ assert.strictEqual(detectMarkerType('🆉 item').type, 'filled-squared-upper-lat
 assert.strictEqual(detectMarkerType('① item').type, 'circled-decimal')
 assert.strictEqual(detectMarkerType('①').type, 'circled-decimal')
 assert.strictEqual(detectMarkerType('①item').type, null)
+
+for (const [content, sequence, type, number] of [
+  ['（イ） 説明', ['（イ） 説明', '（ウ） 続き'], 'katakana', 2],
+  ['（イ） 説明', ['（イ） 説明', '（ロ） 続き'], 'katakana-iroha', 1],
+  ['(i) one', ['(i) one', '(j) two'], 'lower-latin', 9],
+  ['(i) one', null, 'lower-roman', 1],
+  ['ii. two', ['i. one', 'ii. two'], 'lower-roman', 2],
+  ['(123) item', null, 'decimal', 123]
+]) {
+  const marker = detectMarkerType(content, sequence)
+  assert.strictEqual(marker.type, type, content)
+  assert.strictEqual(marker.number, number, content)
+}
+assert.strictEqual(detectMarkerType('(123)item').type, null)
+assert.strictEqual(detectMarkerType('（').type, null)
+
+for (const [types, options, needsSpans] of [
+  [['decimal', 'lower-roman'], {}, false],
+  [['decimal', 'circled-decimal', 'upper-latin'], {}, true],
+  [['decimal'], { alwaysMarkerSpan: true }, true],
+  [['circled-decimal'], { alwaysMarkerSpan: true, useCounterStyle: true }, false]
+]) {
+  const tokens = types.map((type, level) => ({
+    type: 'ordered_list_open', level, _markerInfo: { type, markers: [{ number: 1 }] }
+  }))
+  assert.strictEqual(addAttributes(tokens, options), needsSpans)
+  assert.ok(tokens.every(token => token.attrs.some(([key]) => key === 'class')))
+}
 
 assert.strictEqual(
   mdit({ html: true })
@@ -181,6 +237,49 @@ for (const attrsFirst of [true, false]) {
   )
 }
 
+function checkBatchedEdits(md, rule) {
+  let original
+  let spliceCalls = 0
+  md.core.ruler.before(rule, 'capture_' + rule, state => {
+    original = state.tokens
+    original.splice = (...args) => {
+      spliceCalls++
+      return Array.prototype.splice.call(original, ...args)
+    }
+  })
+  md.core.ruler.after(rule, 'verify_' + rule, state => {
+    delete original.splice
+    assert.strictEqual(state.tokens, original, rule + ' must preserve the token array')
+    assert.strictEqual(spliceCalls, 0, rule + ' must batch sibling edits without splicing the document')
+  })
+}
+
+const nestedSpanMd = mdit().use(mditNumberingUl, { alwaysMarkerSpan: true })
+const spanNumbers = source => Array.from(
+  nestedSpanMd.render(source).matchAll(/<span class="li-num" aria-hidden="true">(\d+)\.<\/span>/g),
+  match => Number(match[1])
+)
+assert.deepStrictEqual(
+  spanNumbers('1. 3. inner\n   4. second\n2. outer\n'), [1, 3, 4, 2],
+  'a parent marker belongs to the parent item before the nested list'
+)
+assert.deepStrictEqual(spanNumbers('1.\n2. outer\n'), [1, 2], 'empty items keep their own marker')
+
+const denseLiteralMd = mdit().use(mditNumberingUl, { enableLiteralNumberingFix: true })
+checkBatchedEdits(denseLiteralMd, 'numbering_ul_phases')
+const denseLiteralSource = Array.from({ length: 32 }, (_, i) =>
+  `- Parent ${i}\n    2. Child ${i}\n\n    1. Next ${i}`
+).join('\n')
+const denseLiteralHtml = denseLiteralMd.render(denseLiteralSource)
+assert.strictEqual((denseLiteralHtml.match(/<ol type="1" start="2"/g) || []).length, 32)
+assert.strictEqual((denseLiteralHtml.match(/<li value="1">\n<p>Next \d+<\/p>/g) || []).length, 32)
+assert.deepStrictEqual(
+  denseLiteralMd.parse('- Parent\n    2. first\n\n  tail\n    3. second\n', {})
+    .filter(token => token.type === 'ordered_list_open').map(token => token.attrGet('start')),
+  ['2', '3'],
+  'a later paragraph in the same item can introduce a second literal list'
+)
+
 const denseDescriptionListCount = 32
 const denseDescriptionListSource = Array.from(
   { length: denseDescriptionListCount },
@@ -189,6 +288,7 @@ const denseDescriptionListSource = Array.from(
 const denseDescriptionListMd = mdit({ html: true })
   .use(mditAttrs)
   .use(mditNumberingUl, { descriptionList: true })
+checkBatchedEdits(denseDescriptionListMd, 'numbering_dl_parser')
 denseDescriptionListMd.disable('numbering_dl_attrs')
 const denseDescriptionListEnv = {}
 const denseDescriptionListTokens = denseDescriptionListMd.parse(
@@ -302,11 +402,22 @@ const stripTokenMaps = (tokens) => {
 // Simulate environments where token.map data is stripped by upstream processing.
 const createMaplessTestConfig = (name, options, testFiles) => {
   const md = mdit({ html: true }).use(mditNumberingUl, options)
-  md.core.ruler.before('numbering_dl_parser', 'strip_maps', (state) => {
+  md.core.ruler.before('numbering_ul_phases', 'strip_maps', (state) => {
     stripTokenMaps(state.tokens)
     return true
   })
   return { name, md, testFiles }
+}
+
+const fencedMarkers = '~~~\n' + '  2. example\n'.repeat(1000) + '~~~\n\n'
+for (const [source, count] of [
+  [fencedMarkers + '- Parent\n  continuation text\n', 0],
+  ['- 親\n    ② 子甲\n    ③ 子乙\n', 0],
+  [fencedMarkers + '- Parent\n    2. Child\n- Other\n    3. Next\n', 2]
+]) {
+  const tokens = []
+  denseLiteralMd.block.parse(source, denseLiteralMd, {}, tokens)
+  assert.equal(tokens.filter(t => t.type === 'ordered_list_open').length, count)
 }
 
 assert.strictEqual(
@@ -321,8 +432,8 @@ assert.strictEqual(
   createMaplessTestConfig('literal numbering fix mapless safety', { enableLiteralNumberingFix: true }, [])
     .md
     .render('- Parent\n    2. Child\n'),
-  '<ul>\n<li>Parent\n2. Child</li>\n</ul>\n',
-  'literal numbering fix should fail closed when token.map is unavailable for raw indentation checks'
+  denseLiteralMd.render('- Parent\n    2. Child\n'),
+  'clearing maps after block parsing must preserve a validated native list'
 )
 
 assert.strictEqual(
@@ -344,32 +455,9 @@ assert.strictEqual(
 )
 
 const denseFlatteningMd = mdit({ html: true }).use(mditNumberingUl)
-let denseFlatteningTokenArray = null
-let denseFlatteningArrayIdentityPreserved = false
-let denseFlatteningSpliceCalls = 0
-denseFlatteningMd.core.ruler.before('numbering_ul_phases', 'capture_dense_flattening_tokens', (state) => {
-  denseFlatteningTokenArray = state.tokens
-  state.tokens.splice = (...args) => {
-    denseFlatteningSpliceCalls++
-    return Array.prototype.splice.call(state.tokens, ...args)
-  }
-})
-denseFlatteningMd.core.ruler.after('numbering_ul_phases', 'verify_dense_flattening_tokens', (state) => {
-  denseFlatteningArrayIdentityPreserved = state.tokens === denseFlatteningTokenArray
-  delete state.tokens.splice
-})
+checkBatchedEdits(denseFlatteningMd, 'numbering_ul_phases')
 denseFlatteningMd.render(
   Array.from({ length: 32 }, (_, index) => `- 1. Item ${index}\n\nseparator ${index}\n`).join('\n')
-)
-assert.strictEqual(
-  denseFlatteningArrayIdentityPreserved,
-  true,
-  'batched flattening must preserve the state.tokens array identity'
-)
-assert.strictEqual(
-  denseFlatteningSpliceCalls,
-  0,
-  'batched flattening must rebuild dense sibling replacements without token-array splices'
 )
 
 assert.strictEqual(
@@ -609,7 +697,10 @@ for (const config of testConfigs) {
       const testNum = i + 1
       console.log(`    Test ${testNum} >>>`)
 
-      const result = config.md.render(tests[i].markdown)
+      const env = {}
+      const tokens = config.md.parse(tests[i].markdown, env)
+      checkStructure(tokens, tests[i].markdown)
+      const result = config.md.renderer.render(tokens, config.md.options, env)
 
       try {
         assert.strictEqual(result, tests[i].html)

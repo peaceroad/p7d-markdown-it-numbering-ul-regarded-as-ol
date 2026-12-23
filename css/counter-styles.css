@@ -1,0 +1,150 @@
+/* Load this stylesheet for output rendered with useCounterStyle: true.
+   Wrap that output in an element with class="numbering-counters".
+   Keep the default marker classes and data-marker-* attributes. */
+
+@counter-style p7d-circled-decimal {
+  system: fixed 0;
+  symbols: "⓪" "①" "②" "③" "④" "⑤" "⑥" "⑦" "⑧" "⑨" "⑩" "⑪" "⑫" "⑬" "⑭" "⑮" "⑯" "⑰" "⑱" "⑲" "⑳";
+  suffix: " ";
+  fallback: decimal;
+}
+
+@counter-style p7d-filled-circled-decimal {
+  system: fixed;
+  symbols: "❶" "❷" "❸" "❹" "❺" "❻" "❼" "❽" "❾" "❿" "⓫" "⓬" "⓭" "⓮" "⓯" "⓰" "⓱" "⓲" "⓳" "⓴";
+  suffix: " ";
+  fallback: decimal;
+}
+
+@counter-style p7d-squared-decimal {
+  system: fixed 0;
+  symbols: "0⃣" "1⃣" "2⃣" "3⃣" "4⃣" "5⃣" "6⃣" "7⃣" "8⃣" "9⃣" "🔟";
+  suffix: " ";
+  fallback: decimal;
+}
+
+@counter-style p7d-katakana-iroha {
+  system: fixed;
+  symbols: "イ" "ロ" "ハ" "ニ" "ホ" "ヘ" "ト" "チ" "リ" "ヌ" "ル" "ヲ" "ワ" "カ" "ヨ" "タ" "レ" "ソ" "ツ" "ネ" "ナ" "ラ" "ム" "ウ" "ヰ" "ノ" "オ" "ク" "ヤ" "マ" "ケ" "フ" "コ" "エ" "テ" "ア" "サ" "キ" "ユ" "メ" "ミ" "シ" "ヱ" "ヒ" "モ" "セ" "ス" "ン";
+  suffix: " ";
+  fallback: decimal;
+}
+
+@counter-style p7d-katakana {
+  system: fixed;
+  symbols: "ア" "イ" "ウ" "エ" "オ" "カ" "キ" "ク" "ケ" "コ" "サ" "シ" "ス" "セ" "ソ" "タ" "チ" "ツ" "テ" "ト" "ナ" "ニ" "ヌ" "ネ" "ノ" "ハ" "ヒ" "フ" "ヘ" "ホ" "マ" "ミ" "ム" "メ" "モ" "ヤ" "ユ" "ヨ" "ラ" "リ" "ル" "レ" "ロ" "ワ" "ヰ" "ヱ" "ヲ" "ン";
+  suffix: " ";
+  fallback: decimal;
+}
+
+@counter-style p7d-japanese-informal {
+  system: fixed;
+  symbols: "一" "二" "三" "四" "五" "六" "七" "八" "九" "十" "十一" "十二" "十三" "十四" "十五" "十六" "十七" "十八" "十九" "二十";
+  suffix: " ";
+  fallback: decimal;
+}
+
+@counter-style p7d-fullwidth-decimal {
+  system: numeric;
+  symbols: "０" "１" "２" "３" "４" "５" "６" "７" "８" "９";
+  suffix: " ";
+  fallback: decimal;
+}
+
+@counter-style p7d-fullwidth-lower-roman {
+  system: fixed;
+  symbols: "ⅰ" "ⅱ" "ⅲ" "ⅳ" "ⅴ" "ⅵ" "ⅶ" "ⅷ" "ⅸ" "ⅹ" "ⅺ" "ⅻ";
+  suffix: " ";
+  fallback: decimal;
+}
+
+@counter-style p7d-fullwidth-upper-roman {
+  system: fixed;
+  symbols: "Ⅰ" "Ⅱ" "Ⅲ" "Ⅳ" "Ⅴ" "Ⅵ" "Ⅶ" "Ⅷ" "Ⅸ" "Ⅹ" "Ⅺ" "Ⅻ";
+  suffix: " ";
+  fallback: decimal;
+}
+
+@counter-style p7d-circled-lower-latin {
+  system: fixed;
+  symbols: "ⓐ" "ⓑ" "ⓒ" "ⓓ" "ⓔ" "ⓕ" "ⓖ" "ⓗ" "ⓘ" "ⓙ" "ⓚ" "ⓛ" "ⓜ" "ⓝ" "ⓞ" "ⓟ" "ⓠ" "ⓡ" "ⓢ" "ⓣ" "ⓤ" "ⓥ" "ⓦ" "ⓧ" "ⓨ" "ⓩ";
+  suffix: " ";
+  fallback: decimal;
+}
+
+@counter-style p7d-circled-upper-latin {
+  system: fixed;
+  symbols: "Ⓐ" "Ⓑ" "Ⓒ" "Ⓓ" "Ⓔ" "Ⓕ" "Ⓖ" "Ⓗ" "Ⓘ" "Ⓙ" "Ⓚ" "Ⓛ" "Ⓜ" "Ⓝ" "Ⓞ" "Ⓟ" "Ⓠ" "Ⓡ" "Ⓢ" "Ⓣ" "Ⓤ" "Ⓥ" "Ⓦ" "Ⓧ" "Ⓨ" "Ⓩ";
+  suffix: " ";
+  fallback: decimal;
+}
+
+@counter-style p7d-filled-circled-upper-latin {
+  system: fixed;
+  symbols: "🅐" "🅑" "🅒" "🅓" "🅔" "🅕" "🅖" "🅗" "🅘" "🅙" "🅚" "🅛" "🅜" "🅝" "🅞" "🅟" "🅠" "🅡" "🅢" "🅣" "🅤" "🅥" "🅦" "🅧" "🅨" "🅩";
+  suffix: " ";
+  fallback: decimal;
+}
+
+@counter-style p7d-squared-upper-latin {
+  system: fixed;
+  symbols: "🄰" "🄱" "🄲" "🄳" "🄴" "🄵" "🄶" "🄷" "🄸" "🄹" "🄺" "🄻" "🄼" "🄽" "🄾" "🄿" "🅀" "🅁" "🅂" "🅃" "🅄" "🅅" "🅆" "🅇" "🅈" "🅉";
+  suffix: " ";
+  fallback: decimal;
+}
+
+@counter-style p7d-filled-squared-upper-latin {
+  system: fixed;
+  symbols: "🅰" "🅱" "🅲" "🅳" "🅴" "🅵" "🅶" "🅷" "🅸" "🅹" "🅺" "🅻" "🅼" "🅽" "🅾" "🅿" "🆀" "🆁" "🆂" "🆃" "🆄" "🆅" "🆆" "🆇" "🆈" "🆉";
+  suffix: " ";
+  fallback: decimal;
+}
+
+@counter-style p7d-lower-greek {
+  system: fixed;
+  symbols: "α" "β" "γ" "δ" "ε" "ζ" "η" "θ" "ι" "κ" "λ" "μ" "ν" "ξ" "ο" "π" "ρ" "σ" "τ" "υ" "φ" "χ" "ψ" "ω";
+  suffix: " ";
+  fallback: decimal;
+}
+
+:where(.numbering-counters) ol.ol-decimal { list-style-type: decimal; }
+:where(.numbering-counters) ol.ol-lower-latin { list-style-type: lower-alpha; }
+:where(.numbering-counters) ol.ol-upper-latin { list-style-type: upper-alpha; }
+:where(.numbering-counters) ol.ol-lower-roman { list-style-type: lower-roman; }
+:where(.numbering-counters) ol.ol-upper-roman { list-style-type: upper-roman; }
+:where(.numbering-counters) ol.ol-circled-decimal { list-style-type: p7d-circled-decimal; }
+:where(.numbering-counters) ol.ol-filled-circled-decimal { list-style-type: p7d-filled-circled-decimal; }
+:where(.numbering-counters) ol.ol-squared-decimal { list-style-type: p7d-squared-decimal; }
+:where(.numbering-counters) ol.ol-katakana-iroha { list-style-type: p7d-katakana-iroha; }
+:where(.numbering-counters) ol.ol-katakana { list-style-type: p7d-katakana; }
+:where(.numbering-counters) ol.ol-japanese-informal { list-style-type: p7d-japanese-informal; }
+:where(.numbering-counters) ol.ol-fullwidth-decimal { list-style-type: p7d-fullwidth-decimal; }
+:where(.numbering-counters) ol.ol-fullwidth-lower-roman { list-style-type: p7d-fullwidth-lower-roman; }
+:where(.numbering-counters) ol.ol-fullwidth-upper-roman { list-style-type: p7d-fullwidth-upper-roman; }
+:where(.numbering-counters) ol.ol-circled-lower-latin { list-style-type: p7d-circled-lower-latin; }
+:where(.numbering-counters) ol.ol-circled-upper-latin { list-style-type: p7d-circled-upper-latin; }
+:where(.numbering-counters) ol.ol-filled-circled-upper-latin { list-style-type: p7d-filled-circled-upper-latin; }
+:where(.numbering-counters) ol.ol-squared-upper-latin { list-style-type: p7d-squared-upper-latin; }
+:where(.numbering-counters) ol.ol-filled-squared-upper-latin { list-style-type: p7d-filled-squared-upper-latin; }
+:where(.numbering-counters) ol.ol-lower-greek { list-style-type: p7d-lower-greek; }
+
+/* Examples of punctuation shared by the whole list. */
+@counter-style p7d-katakana-comma {
+  system: extends p7d-katakana;
+  suffix: "、";
+}
+
+@counter-style p7d-katakana-round {
+  system: extends p7d-katakana;
+  prefix: "（";
+  suffix: "）";
+}
+
+:where(.numbering-counters) ol.ol-katakana[data-marker-suffix="、"] {
+  list-style-type: p7d-katakana-comma;
+}
+
+:where(.numbering-counters) ol.ol-katakana[data-marker-prefix="（"][data-marker-suffix="）"] {
+  list-style-type: p7d-katakana-round;
+  padding-inline-start: var(--numbering-gutter, 3.5em);
+}

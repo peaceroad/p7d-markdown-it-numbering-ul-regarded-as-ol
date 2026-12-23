@@ -1,4 +1,68 @@
 [Markdown]
+- ****text\
+  Body
+[HTML]
+<ul>
+<li>****text<br>
+Body</li>
+</ul>
+
+[Markdown]
+- **Term**
+
+  Description
+
+Next *paragraph* {.note}
+[HTML]
+<dl>
+<dt>Term</dt>
+<dd>
+<p>Description</p>
+</dd>
+</dl>
+<p class="note">Next <em>paragraph</em></p>
+
+[Markdown]
+- **Term**
+
+  Description
+
+![Image](image.png) {.figure}
+[HTML]
+<dl>
+<dt>Term</dt>
+<dd>
+<p>Description</p>
+</dd>
+</dl>
+<p class="figure"><img src="image.png" alt="Image"></p>
+
+[Markdown]
+- **Term**
+
+  Description
+
+  ~~~
+  a < b
+  ~~~
+
+  > Quote
+
+{.glossary}
+[HTML]
+<dl class="glossary">
+<dt>Term</dt>
+<dd>
+<p>Description</p>
+<pre><code>a &lt; b
+</code></pre>
+<blockquote>
+<p>Quote</p>
+</blockquote>
+</dd>
+</dl>
+
+[Markdown]
 - **Term with class**
 
   Description text
@@ -226,16 +290,16 @@ Second description 2</p>
 
   Consecutive emphasis markers
 [HTML]
-<dl>
-<dt><em>term1</em> and <em>term2</em> combined</dt>
-<dd>
+<ul>
+<li>
+<p>** <em>term1</em> and <em>term2</em> combined**</p>
 <p>Definition for combined terms</p>
-</dd>
-<dt><em>a</em>b*c</dt>
-<dd>
+</li>
+<li>
+<p><em><em><em>a</em>b</em>c</em>*</p>
 <p>Consecutive emphasis markers</p>
-</dd>
-</dl>
+</li>
+</ul>
 
 
 [Markdown]
@@ -405,6 +469,70 @@ Description</p>
 <dd>
 <p>Description
 {{not-an-attr}}</p>
+</dd>
+</dl>
+
+[Markdown]
+- **用語**\
+  > 引用
+
+- **例**
+
+  ~~~
+  本文
+  ~~~
+[HTML]
+<dl>
+<dt>用語</dt>
+<dd>
+<blockquote>
+<p>引用</p>
+</blockquote>
+</dd>
+<dt>例</dt>
+<dd>
+<pre><code>本文
+</code></pre>
+</dd>
+</dl>
+
+[Markdown]
+- **{名前}**\
+  例
+- **用語** {#term}
+
+  - 子
+
+  {.note}
+
+  {#child}
+
+{#group}
+[HTML]
+<dl id="group">
+<dt>{名前}</dt>
+<dd>
+<p>例</p>
+</dd>
+<dt id="term">用語</dt>
+<dd>
+<ul class="note" id="child">
+<li>子</li>
+</ul>
+</dd>
+</dl>
+
+[Markdown]
+- **原稿** {#draft .term .term ID=final}\
+  印刷に使う原稿です。
+  {.glossary #notes}
+
+{.glossary .print #guide}
+[HTML]
+<dl class="glossary print" id="guide">
+<dt id="final" class="term">原稿</dt>
+<dd>
+<p>印刷に使う原稿です。</p>
 </dd>
 </dl>
 

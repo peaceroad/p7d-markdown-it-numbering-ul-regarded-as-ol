@@ -19,11 +19,8 @@
 [HTML]
 <ul>
 <li>Parent
-<ol role="list" start="2" class="ol-circled-decimal">
-<li><span class="li-num" aria-hidden="true">②</span> Child two</li>
-<li><span class="li-num" aria-hidden="true">③</span> Child three</li>
-</ol>
-</li>
+② Child two
+③ Child three</li>
 </ul>
 
 [Markdown]
@@ -112,12 +109,9 @@
 [HTML]
 <ul>
 <li>Parent
-<ol type="1" start="3" class="ol-decimal" data-marker-suffix=".">
-<li>Child</li>
-</ol>
-<p>      deep note line
-another note</p>
-</li>
+3. Child
+deep note line
+another note</li>
 </ul>
 
 [Markdown]

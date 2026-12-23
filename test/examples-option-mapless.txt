@@ -3,10 +3,18 @@
 
 - 2. Beta
 [HTML]
+<ul>
+<li>
 <ol type="1" class="ol-decimal" data-marker-suffix=".">
 <li>Alpha</li>
+</ol>
+</li>
+<li>
+<ol type="1" start="2" class="ol-decimal" data-marker-suffix=".">
 <li>Beta</li>
 </ol>
+</li>
+</ul>
 
 [Markdown]
 - i. Roman one
@@ -27,10 +35,18 @@
 
 - 2) Paren two
 [HTML]
+<ul>
+<li>
 <ol type="1" class="ol-decimal" data-marker-suffix=")">
 <li>Paren one</li>
+</ol>
+</li>
+<li>
+<ol type="1" start="2" class="ol-decimal" data-marker-suffix=")">
 <li>Paren two</li>
 </ol>
+</li>
+</ul>
 
 [Markdown]
 - 1. Parent one
@@ -40,19 +56,25 @@
 - 2. Parent two
     - c. Child three
 [HTML]
+<ul>
+<li>
 <ol type="1" class="ol-decimal" data-marker-suffix=".">
-<li>Parent one
+<li>Parent one</li>
+</ol>
 <ol type="a" class="ol-lower-latin" data-marker-suffix=".">
 <li>Child one</li>
 <li>Child two</li>
 </ol>
 </li>
-<li>Parent two
+<li>
+<ol type="1" start="2" class="ol-decimal" data-marker-suffix=".">
+<li>Parent two</li>
+</ol>
 <ol type="a" start="3" class="ol-lower-latin" data-marker-suffix=".">
 <li>Child three</li>
 </ol>
 </li>
-</ol>
+</ul>
 
 [Markdown]
 - 1. Parent A
@@ -63,18 +85,24 @@
 
     - b. child b
 [HTML]
+<ul>
+<li>
 <ol type="1" class="ol-decimal" data-marker-suffix=".">
-<li>Parent A
+<li>Parent A</li>
+</ol>
 <ol type="a" class="ol-lower-latin" data-marker-suffix=".">
 <li>child a</li>
 </ol>
 </li>
-<li>Parent B
+<li>
+<ol type="1" start="2" class="ol-decimal" data-marker-suffix=".">
+<li>Parent B</li>
+</ol>
 <ol type="a" start="2" class="ol-lower-latin" data-marker-suffix=".">
 <li>child b</li>
 </ol>
 </li>
-</ol>
+</ul>
 
 [Markdown]
 - 1. L1-A
@@ -96,40 +124,89 @@
             - 5. L4-E
             - 6. L4-F
 [HTML]
+<ul>
+<li>
 <ol type="1" class="ol-decimal" data-marker-suffix=".">
-<li>L1-A
+<li>L1-A</li>
+</ol>
+<ul>
+<li>
 <ol type="1" class="ol-decimal" data-marker-suffix=".">
 <li>L2-A</li>
-<li>L2-B
+</ol>
+</li>
+<li>
+<ol type="1" start="2" class="ol-decimal" data-marker-suffix=".">
+<li>L2-B</li>
+</ol>
+<ul>
+<li>
 <ol type="1" class="ol-decimal" data-marker-suffix=".">
-<li>L3-A
+<li>L3-A</li>
+</ol>
+<ul>
+<li>
 <ol type="1" class="ol-decimal" data-marker-suffix=".">
 <li>L4-A</li>
+</ol>
+</li>
+<li>
+<ol type="1" start="2" class="ol-decimal" data-marker-suffix=".">
 <li>L4-B</li>
 </ol>
 </li>
-<li>L3-B
+</ul>
+</li>
+<li>
+<ol type="1" start="2" class="ol-decimal" data-marker-suffix=".">
+<li>L3-B</li>
+</ol>
+<ul>
+<li>
 <ol type="1" start="3" class="ol-decimal" data-marker-suffix=".">
 <li>L4-C</li>
+</ol>
+</li>
+<li>
+<ol type="1" start="4" class="ol-decimal" data-marker-suffix=".">
 <li>L4-D</li>
 </ol>
 </li>
-</ol>
+</ul>
 </li>
-</ol>
+</ul>
 </li>
-<li>L1-B
+</ul>
+</li>
+<li>
+<ol type="1" start="2" class="ol-decimal" data-marker-suffix=".">
+<li>L1-B</li>
+</ol>
+<ul>
+<li>
 <ol type="1" start="3" class="ol-decimal" data-marker-suffix=".">
-<li>L2-C
+<li>L2-C</li>
+</ol>
+<ul>
+<li>
 <ol type="1" start="3" class="ol-decimal" data-marker-suffix=".">
-<li>L3-C
+<li>L3-C</li>
+</ol>
+<ul>
+<li>
 <ol type="1" start="5" class="ol-decimal" data-marker-suffix=".">
 <li>L4-E</li>
+</ol>
+</li>
+<li>
+<ol type="1" start="6" class="ol-decimal" data-marker-suffix=".">
 <li>L4-F</li>
 </ol>
 </li>
-</ol>
+</ul>
 </li>
-</ol>
+</ul>
 </li>
-</ol>
+</ul>
+</li>
+</ul>

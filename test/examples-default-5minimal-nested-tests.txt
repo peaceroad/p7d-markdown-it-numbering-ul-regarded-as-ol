@@ -1,4 +1,61 @@
 [Markdown]
+- 1. First
+- Parent
+  1. Child
+[HTML]
+<ul>
+<li>
+<ol type="1" class="ol-decimal" data-marker-suffix=".">
+<li>First</li>
+</ol>
+</li>
+<li>Parent
+<ol type="1" class="ol-decimal" data-marker-suffix=".">
+<li>Child</li>
+</ol>
+</li>
+</ul>
+
+[Markdown]
+- - - 1. First
+- - - 2. Second
+[HTML]
+<ul>
+<li>
+<ul>
+<li>
+<ol type="1" class="ol-decimal" data-marker-suffix=".">
+<li>First</li>
+</ol>
+</li>
+</ul>
+</li>
+<li>
+<ul>
+<li>
+<ol type="1" start="2" class="ol-decimal" data-marker-suffix=".">
+<li>Second</li>
+</ol>
+</li>
+</ul>
+</li>
+</ul>
+
+[Markdown]
+- a. Parent
+  - ① Child
+- b. Second
+[HTML]
+<ol type="a" class="ol-lower-latin" data-marker-suffix=".">
+<li>Parent
+<ol role="list" class="ol-circled-decimal">
+<li><span class="li-num" aria-hidden="true">①</span> Child</li>
+</ol>
+</li>
+<li>Second</li>
+</ol>
+
+[Markdown]
 - (1) First item
 - (2) Second item
 [HTML]
@@ -71,6 +128,20 @@
 <p>Second parent</p>
 </li>
 </ol>
+
+[Markdown]
+-
+  1. 子甲
+  2. 子乙
+[HTML]
+<ul>
+<li>
+<ol type="1" class="ol-decimal" data-marker-suffix=".">
+<li>子甲</li>
+<li>子乙</li>
+</ol>
+</li>
+</ul>
 
 [Markdown]
 - 1. Parent with content

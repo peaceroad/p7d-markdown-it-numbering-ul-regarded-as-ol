@@ -2,8 +2,6 @@
 import fs from 'fs'
 import path from 'path'
 import MarkdownIt from 'markdown-it'
-import { processDescriptionList } from '../src/phase0-description-list.js'
-import { normalizeLiteralOrderedLists } from '../src/preprocess-literal-lists.js'
 import { analyzeListStructure } from '../src/phase1-analyze.js'
 
 const args = process.argv.slice(2)
@@ -28,10 +26,7 @@ if (indexArg && Number.isNaN(testIndex)) {
 const { markdown } = extractMarkdownBlock(filePath, testIndex)
 const tokens = MarkdownIt({ html: true }).parse(markdown, {})
 
-const opt = createDefaultOptions()
-processDescriptionList(tokens, opt)
-normalizeLiteralOrderedLists(tokens)
-const listInfos = analyzeListStructure(tokens, opt)
+const listInfos = analyzeListStructure(tokens)
 
 console.log(JSON.stringify(listInfos, null, 2))
 
@@ -47,19 +42,4 @@ function extractMarkdownBlock(file, blockIndex) {
   }
   const parts = blocks[blockIndex].split(/\r?\n+\[HTML[^\]]*?\]\r?\n/)
   return { markdown: parts[0] }
-}
-
-function createDefaultOptions() {
-  return {
-    descriptionList: false,
-    descriptionListWithDiv: false,
-    descriptionListDivClass: '',
-    unremoveUlNest: false,
-    alwaysMarkerSpan: false,
-    markerSpanClass: 'li-num',
-    hasListStyleNone: false,
-    omitMarkerMetadata: false,
-    useCounterStyle: false,
-    addMarkerStyleToClass: false
-  }
 }

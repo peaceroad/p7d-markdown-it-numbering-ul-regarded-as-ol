@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import markdownit from 'markdown-it'
 import mditNumberingUlRegardedAsOl from '../../index.js'
 
@@ -26,7 +27,8 @@ const generateMixedContent = (size) => {
         break
         
       case 'description':
-        content += `- **Term ${i}**  \nDescription for term ${i}\n\n`
+        // A distinct bullet separates the description from neighboring lists.
+        content += `+ **Term ${i}**  \nDescription for term ${i}\n\n`
         content += `    Additional description content.\n\n`
         break
         
@@ -60,12 +62,7 @@ const testMixedContentPerformance = (size, config) => {
   const content = generateMixedContent(size)
   
   console.log(`🎭 Mixed Content Test: ${size} items (${config.name})`)
-  const startTime = performance.now()
-  
   const result = md.render(content)
-  
-  const endTime = performance.now()
-  const duration = endTime - startTime
   
   // Count all generated elements
   const olCount = (result.match(/<ol/g) || []).length
@@ -74,7 +71,19 @@ const testMixedContentPerformance = (size, config) => {
   const liCount = (result.match(/<li/g) || []).length
   const spanCount = (result.match(/<span class="li-num"/g) || []).length
   
-  console.log(`   Execution time: ${duration.toFixed(2)}ms`)
+  assert.equal(dlCount, config.descriptionList ? Math.ceil(size / 4) : 0)
+  assert.ok(olCount > 0)
+  if (config.alwaysMarkerSpan) assert.ok(spanCount > 0)
+
+  const times = []
+  for (let i = 0; i < 7; i++) {
+    const startTime = performance.now()
+    md.render(content)
+    times.push(performance.now() - startTime)
+  }
+  times.sort((a, b) => a - b)
+  const duration = times[Math.floor(times.length / 2)]
+  console.log(`   Median: ${duration.toFixed(2)}ms`)
   console.log(`   Generated: ${olCount} <ol>, ${ulCount} <ul>, ${dlCount} <dl>, ${liCount} <li>, ${spanCount} spans`)
   console.log(`   Output size: ${result.length} chars`)
   console.log(`   Items/ms: ${(size / duration).toFixed(2)}`)
@@ -164,6 +173,6 @@ const allFeaturesResult = results['All Features'].find(r => r.size === 1000)
 if (standardResult && allFeaturesResult) {
   const overhead = allFeaturesResult.duration - standardResult.duration
   const overheadPercent = (overhead / standardResult.duration * 100).toFixed(1)
-  console.log(`   Feature overhead: +${overhead.toFixed(2)}ms (+${overheadPercent}%)`)
+  console.log(`   Time difference: ${overhead.toFixed(2)}ms (${overheadPercent}%)`)
   console.log(`   Additional spans: +${allFeaturesResult.spanCount - standardResult.spanCount}`)
 }
