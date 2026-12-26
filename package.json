@@ -1,7 +1,7 @@
 {
   "name": "@peaceroad/markdown-it-numbering-ul-regarded-as-ol",
   "version": "0.6.0",
-  "description": "This markdown-it plugin regard ul element with numbering lists as ol element.",
+  "description": "A markdown-it plugin that converts bullet lists with numbered markers into ordered lists and optionally turns term and description pairs into description lists.",
   "main": "index.js",
   "type": "module",
   "files": [
@@ -24,7 +24,10 @@
     "dump:tokens": "node debug/dump_tokens.mjs",
     "dump:listinfos": "node debug/dump_listinfos.mjs"
   },
-  "repository": "https://github.com/peaceroad/p7d-markdown-it-numbering-ul-regarded-as-ol.git",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/peaceroad/p7d-markdown-it-numbering-ul-regarded-as-ol.git"
+  },
   "author": "peaceroad <peaceroad@gmail.com>",
   "license": "MIT",
   "bugs": {
