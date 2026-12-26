@@ -118,6 +118,56 @@ for (const first of [true, false]) {
   }
 }
 
+// A paragraph with text ends the child's run of attribute paragraphs.
+// Its own suffix and the final description attributes have separate owners.
+for (const first of [true, false]) {
+  for (const [left, right] of [['{', '}'], ['[', ']'], ['BEGIN', 'END']]) {
+    const md = parser('delegate', first, { leftDelimiter: left, rightDelimiter: right })
+    const group = value => left + value + right
+    const prefix = '- **親**\n\n  - ③ 子\n\n  ' + group('#child START=5') + '\n\n  '
+    for (const body of ['本文', '*注* です']) {
+      const src = prefix + body + ' ' + group('#here') + '\n  ' + group('.one') + '\n  ' + group('#outer .two')
+      const [outer, child, local] = owners(md, src)
+      check(outer, 'dl', 'outer')
+      check(child, 'ol', 'child')
+      check(local, 'p', 'here')
+      assert.equal(outer.attrGet('class'), 'one two')
+      assert.equal(child.attrGet('start'), '5')
+      assert.deepEqual(local.map, [6, 7])
+    }
+  }
+}
+
+// An earlier inline rule can leave empty text after an attribute. Keep
+// real spaces and breaks intact. Outside a generated description, upstream
+// still requires a single child in a paragraph following a list.
+for (const first of [true, false]) {
+  const md = parser('delegate', first)
+  const reference = parser('delegate', first)
+  md.core.ruler.before('numbering_dl_parser', 'trailing_text', state => {
+    for (const token of state.tokens) {
+      if (token.type === 'inline' && token.content.endsWith('}')) {
+        token.children.push(new state.Token('text', '', 0))
+      }
+    }
+  })
+  const group = '{#first ID=last .tag .tag START=8}'
+  const term = '- **親**\\\n  本文'
+  const inputs = [
+    term + '\n  ' + group, term + '\n\n' + group,
+    term + '\n\n  - ③ 子\n\n  ' + group, term + '\n  {{名前}}'
+  ]
+  if (!useUpstream) inputs.push(
+    '- ③ 子\n' + group, '- ③ 子\n\n' + group,
+    '- ① 親\n- ③ 次 ' + group.replace('START', 'VALUE'),
+    '- ③ 親\n\n  補足\n  ' + group
+  )
+  for (const src of inputs) {
+    assert.equal(md.render(src), reference.render(src), src)
+    assert.ok(md.parse(src, {}).every(t => !Object.hasOwn(t, 'attrSet')))
+  }
+}
+
 // An item with a custom setter must keep its implementation, even between
 // two items using the inherited method.
 {

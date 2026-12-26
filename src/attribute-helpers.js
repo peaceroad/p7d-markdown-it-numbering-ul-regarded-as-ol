@@ -141,21 +141,27 @@ export function customDelimiterSample(opt) {
   return opt._attrSample
 }
 
-// The host's end-of-block search skips balanced formatting, images and
-// breaks. Stop at the last meaningful top-level text, or at inline code.
+// Upstream's end-of-block search skips balanced formatting, images and
+// breaks. Report possible suffixes so delegation can reuse this paragraph
+// when there is no local attribute competing for it.
 export function prepareParagraphAttributes(open, children, opt, end = children?.length) {
+  let hasSuffix = false
   for (let i = end - 1; i >= 0; i--) {
     const child = children[i]
-    if (child.type === 'code_inline' || child.type === 'math_inline') return
+    if (child.type === 'code_inline' || child.type === 'math_inline') break
     if (child.type !== 'text' || child.level || !child.content.trim()) continue
     const raw = attributeSuffix(child.content, opt)
-    if (raw) prepareTarget(open, raw, opt, true)
+    if (raw) {
+      hasSuffix = true
+      prepareTarget(open, raw, opt, true)
+    }
     // An inline suffix on a link, emphasis or image can disappear before
     // the host looks for a block suffix on an earlier text token.
     const prev = children[i - 1]
-    if (prev?.nesting !== -1 && prev?.type !== 'image') return
-    if (usesBraces(opt) && !child.content.startsWith('{')) return
+    if (prev?.nesting !== -1 && prev?.type !== 'image') break
+    if (usesBraces(opt) && !child.content.startsWith('{')) break
   }
+  return hasSuffix
 }
 
 function attributeSuffix(text, opt, checkLine = false) {
@@ -169,12 +175,21 @@ function attributeSuffix(text, opt, checkLine = false) {
   if (start >= 0) return text.slice(start)
 }
 
+// Inline rules can leave empty text after an attribute. Keep spaces and
+// breaks significant, and leave the actual token stream for the host.
+export function lastChildIndex(children, end = children?.length ?? 0) {
+  let i = end - 1
+  while (i >= 0 && children[i].type === 'text' && children[i].content === '') i--
+  return i
+}
+
 // The host checks the list suffix first, then the preceding item suffix.
 export function prepareItemAttributes(item, inline, list, opt, lastList) {
   const children = inline.children
-  const last = children?.at(-1)
+  const index = lastChildIndex(children)
+  const last = children?.[index]
   if (last?.type !== 'text') return
-  const soft = children.at(-2)?.type === 'softbreak'
+  const soft = children[index - 1]?.type === 'softbreak'
   const raw = attributeSuffix(last.content, opt, soft)
   if (!raw) return
   const line = soft && raw === last.content
@@ -184,13 +199,13 @@ export function prepareItemAttributes(item, inline, list, opt, lastList) {
     if (lastList && lastList !== list) prepareTarget(lastList, raw, opt, true)
   }
   if (!item) return
-  // With unknown or multi-character delimiters the ends alone do not
-  // establish a whole group. Keep both possible targets in that case.
-  if (!line || (!opt._usesBraces && opt._attrSample?.length !== 3)) {
+  // "{name} text {VALUE=8}" can end in an item suffix even though the
+  // line begins with a delimiter. Leave the actual match to the host.
+  if (!line || (!opt._usesBraces && opt._attrSample?.length !== 3) || raw.includes(raw[0], 1)) {
     prepareTarget(item, raw, opt, true)
   }
   if (!line) return
-  const previous = children.at(-3)
+  const previous = children[lastChildIndex(children, index - 1)]
   if (previous?.type !== 'text') return
   const local = attributeSuffix(previous.content, opt)
   if (local) prepareTarget(item, local, opt, true)
@@ -212,12 +227,14 @@ export function prepareOrderedAttributes(tokens, opt) {
     }
     if (token.type === 'ordered_list_close' && tokens[i + 1]?.type === 'paragraph_open') {
       const inline = tokens[i + 2]
-      if (inline?.children?.length === 1) {
+      if (lastChildIndex(inline?.children) === 0) {
         const raw = attributeSuffix(inline.content, opt)
         if (raw) prepareTarget(opens[token.level], raw, opt, true)
       }
     }
-    if (token.type !== 'inline') continue
+    // An inline inside an item has at least a list, item and block above
+    // it. A paragraph following the list was handled at the close token.
+    if (token.type !== 'inline' || token.level < 3) continue
     const item = tokens[i - 2]
     if (item?.type === 'list_item_open') {
       const parent = opens[item.level - 1]
@@ -229,13 +246,14 @@ export function prepareOrderedAttributes(tokens, opt) {
     // A soft break in a later block can target the outermost consecutive
     // closing tag, including an li or ol outside a quote.
     const children = token.children
-    if (children?.at(-2)?.type !== 'softbreak' || children.at(-1)?.type !== 'text') continue
+    const index = lastChildIndex(children)
+    if (index < 1 || children[index - 1].type !== 'softbreak' || children[index].type !== 'text') continue
     let end = i + 1
     while (tokens[end + 1]?.nesting === -1) end++
     const close = tokens[end]
     if (close?.type !== 'ordered_list_close' && !(close?.type === 'list_item_close' &&
         opens[close.level - 1]?.type === 'ordered_list_open')) continue
-    const raw = attributeSuffix(children.at(-1).content, opt)
+    const raw = attributeSuffix(children[index].content, opt)
     if (raw) prepareTarget(opens[close.level], raw, opt, true)
   }
 }

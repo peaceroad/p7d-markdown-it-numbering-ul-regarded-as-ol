@@ -548,6 +548,12 @@ for (const order of ['sp', 'ps', 'asp', 'aps', 'pas', 'psa', 'sap', 'spa']) {
     const withId = repairedTerm.replace('日本**', '日本** {#term}')
     assert.match(parser.render(withId), /<dt id="term">A<em>「見本」<\/em>日本<\/dt>/, order)
 
+    const body = '- **語**\\\n  {name} の *例*'
+    const tagged = parser.parse(body + '\n  {#group}', {})
+    assert.equal(tagged[0].attrGet('id'), 'group', order)
+    const description = tokens => tokens.filter(t => t.type === 'inline').at(-1)
+    assert.deepEqual(description(tagged), description(parser.parse(body, {})), order)
+
     // With the fork, a new parent item ends the child's claim on attributes.
     // Upstream 5.0.1 can instead target the last list it opened.
     if (!useUpstream) {
@@ -603,19 +609,21 @@ for (const delimiters of [undefined, { leftDelimiter: '[', rightDelimiter: ']' }
     rule(state)
   })
   const src = Array.from({ length: 32 }, (_, i) => delimiters
-    ? '- **用語** [.term]\\\n  説明\n  [.group]'
-    : '- **用語** {#id' + i + ' title="語' + i + '"}\\\n  「説明' + i + '」。\n  {.one}\n  {.two}'
+    ? '- **用語** [.term]\\\n  [名前] の説明\n  [.group]'
+    : '- **用語** {#id' + i + ' title="語' + i + '"}\\\n  {名前} の説明' + i + '。\n  {.one}\n  {.two}'
   ).join('\n')
   const html = parser.render(src)
   assert.equal((html.match(/<dt /g) || []).length, 32)
+  assert.equal(paragraphs, 32)
   if (delimiters) {
     assert.match(html, /^<dl class="group">\n<dt class="term">用語<\/dt>/)
+    assert.ok(html.includes('<p>[名前] の説明</p>'))
     assert.ok(runs <= 4)
   } else {
     assert.match(html, /^<dl class="one two">/)
     assert.match(html, /<dt id="id31" title="語31">用語<\/dt>/)
+    assert.ok(html.includes('<p>{名前} の説明31。</p>'))
     assert.ok(runs <= 2)
-    assert.equal(paragraphs, 32)
   }
 }
 
@@ -1044,26 +1052,28 @@ for (const order of ['before', 'after']) {
       }
     }
 
-    // A host that leaves multiple lines after a table to its paragraph rules
-    // can target an enclosing dd, div or dl. Compare the same nesting with
-    // the host running directly on the generated blocks, without DL migration.
+    // With two attribute lines, the fork keeps the first in a paragraph
+    // while upstream assigns it to the table. Preserve the host's choice.
     for (const filter of [undefined, { allowedAttributes: ['id'] }]) {
       const body = '| A | B |\n| --- | --- |\n| 1 | 2 |\n\n{.one}\n{.two}'
       const first = '- **表**\n\n  ' + body.replaceAll('\n', '\n  ')
       const pair = first + '\n- **次**\\\n  説明'
       const input = pair + '\n  {.next}'
       const d = make('delegate', filter)
-      const reference = mdit().use(plugin, {
-        descriptionList: true, descriptionListWithDiv: withDiv, descriptionListAttrs: false
-      })
-      const host = d.core.ruler.__rules__.find(rule => rule.name === 'curly_attributes').fn
-      reference.core.ruler.before('linkify', 'test_table_attrs', host)
-      assert.equal(d.render(first), reference.render(first))
-      const expected = reference.render(pair)
+      const expected = mdit().use(attrs, filter).render(body)
+      assert.ok(d.render(first).includes('<dd>\n' + expected + '</dd>'))
       const html = d.render(input)
-      assert.equal(html, filter ? expected : expected.replace('<dl>', '<dl class="next">'))
+      assert.ok(html.startsWith(filter ? '<dl>' : '<dl class="next">'))
+      assert.ok(html.includes('<dd>\n' + expected + '</dd>'))
       assert.match(html, /<dt>次<\/dt>\n<dd>\n<p>説明<\/p>/)
       checkStructure(d.parse(input, {}), input)
+      const mixed = first.replace('{.two}', '{#first ID=last .tag .tag}')
+      for (const mode of ['delegate', 'parse']) {
+        const md = make(mode, filter)
+        const canonical = useUpstream ? first : first.replace('{.two}', filter ? '{#first}' : '{#last .tag}')
+        assert.equal(md.render(mixed), md.render(canonical), mixed)
+        checkStructure(md.parse(mixed, {}), mixed)
+      }
       const table = '- **語**\n\n  | 列 |\n  |---|\n\n  '
       for (const text of ['{{変数}}', '{名前} を説明 {#local}', '{名前} と *強調* {#local}']) {
         const expected = mdit().use(attrs, filter).render(text)
@@ -1436,6 +1446,22 @@ for (const order of ['before', 'after']) {
     '- ③ 甲\n- ④ 乙\n{start=4 START=7 start=8}'), ['⑦', '⑧'])
   const custom = make({}, { leftDelimiter: '[', rightDelimiter: ']' })
   assert.deepEqual(labels(custom, '- ③ 甲\n- ⑤ 乙 [VALUE=9]\n[START=8]'), ['⑧', '⑨'])
+  // A line can start with a literal group but end in an item suffix.
+  for (const [leftDelimiter, rightDelimiter] of [['{', '}'], ['[', ']'], ['BEGIN', 'END']]) {
+    const group = value => leftDelimiter + value + rightDelimiter
+    const prefix = '- ① 親\n- ③ 次\n  ' + group('name') + ' 説明 '
+    const input = prefix + group('VALUE=8 #first ID=last .tag .tag')
+    for (const filtered of [false, true]) {
+      const config = { leftDelimiter, rightDelimiter }
+      if (filtered) config.allowedAttributes = ['id', 'class', 'value']
+      const md = make({}, config)
+      const canonical = useUpstream ? '- ① 親\n- ③ 次\n  ' + group('name')
+        : prefix + group(filtered ? '#first .tag' : 'value=8 #last .tag')
+      assert.equal(md.render(input), md.render(canonical), input)
+      assert.deepEqual(labels(md, input), ['①', useUpstream || filtered ? '③' : '⑧'])
+      checkStructure(md.parse(input, {}), input)
+    }
+  }
   assert.match(numbered.render('3. 甲\n4. 乙\n\n{START=8 TYPE=A}'), /^<ol type="A" start="8"/)
   for (const value of ['2147483648', '-2147483649', '9007199254740991', '"　8"']) {
     assert.deepEqual(labels(numbered, source + '\n{start=' + value + '}'), ['①', '②', '③'])

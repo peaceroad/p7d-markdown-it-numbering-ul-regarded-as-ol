@@ -1,7 +1,7 @@
 // Work with complete inline text lines. Only the built-in mode parses values.
 import { createBlock } from './list-helpers.js'
 import {
-  SHORTHAND, customDelimiterSample, mergeAttributes, pendingAttrs,
+  SHORTHAND, customDelimiterSample, lastChildIndex, mergeAttributes, pendingAttrs,
   prepareParagraphAttributes, prepareTarget, probeLine, usesBraces
 } from './attribute-helpers.js'
 
@@ -49,7 +49,7 @@ const ensureDelegateAttrsAvailable = (opt) => {
 
 function mayContainAttributes(text, opt) {
   if (text.length < 3) return false
-  if (usesBraces(opt)) return text.startsWith('{') && text.endsWith('}')
+  if (!opt._attrsRule || usesBraces(opt)) return text.startsWith('{') && text.endsWith('}')
   // The host uses one delimiter pair. A confirmed line gives us two
   // necessary characters, even for delimiters such as BEGIN and END.
   const sample = opt._attrSample
@@ -131,7 +131,7 @@ function readAttributeTail(inline, opt, mode = opt.descriptionListAttrs) {
   if (mode === false) return null
   const { children, content } = inline
   let lines
-  let index = children.length
+  let index = lastChildIndex(children) + 1
   let end = content.length
   while (index > 0) {
     const text = children[--index]
@@ -217,7 +217,12 @@ export function appendFollowingAttributes(out, tokens, end, opt, owner = out[0])
     const inline = tokens[end + 2]
     const close = tokens[end + 3]
     if (inline?.type !== 'inline' || close?.type !== 'paragraph_close') break
-    const tail = readAttributeTail(inline, opt, mode)
+    // Only a whole paragraph can belong to the preceding list. If it
+    // starts with prose, leave its suffix for the enclosing description.
+    const first = inline.children[0]
+    const mixed = inline.children.length > 1 &&
+      (first.type !== 'text' || !mayContainAttributes(first.content.trim(), opt))
+    const tail = mixed ? null : readAttributeTail(inline, opt, mode)
     // A companion can add a text child before attrs runs. Its list rule
     // then leaves the paragraph in place and its block rule consumes the text.
     if (end === start && opt._attrsRule && !opt._pendingAttrs?.migrate &&
@@ -265,8 +270,10 @@ function protectBody(inline, afterBlock, opt) {
     pending.bodies.push([inline, inline.content])
     inline.content = ''
   }
-  const last = inline.children.at(-1)
-  const separator = inline.children.at(-2)
+  if (inline.children.length < 2) return
+  const index = lastChildIndex(inline.children)
+  const last = inline.children[index]
+  const separator = inline.children[index - 1]
   if (separator?.type !== 'softbreak' || last?.type !== 'text' ||
       !mayContainAttributes(last.content, opt)) return
   separator.type = 'hardbreak'
@@ -284,19 +291,22 @@ export function appendParagraph(out, open, inline, close, final, listAttrs, opt)
   const afterList = previous === 'bullet_list_close' || previous === 'ordered_list_close'
   const afterTable = previous === 'table_close'
   const tail = readAttributeTail(inline, opt)
-  if (opt._attrsRule && opt.descriptionListAttrs !== false) {
-    prepareParagraphAttributes(open, inline.children, opt, tail?.lines[0].index)
-  }
-  if (!tail) return protectBody(inline, afterList || afterTable, opt)
-
-  if (!tail.body) {
+  if (tail && !tail.body) {
     // A generated child already had the chance to claim this paragraph.
     // With no active parser, keep it outside the child as ordinary text.
     if (previous === 'dl_close' && !opt._attrsRule) return
-    if (afterTable && opt._attrsRule) return
+    if (afterTable && opt._attrsRule) {
+      // The fork keeps a multi-line group as a paragraph and applies
+      // the last line to it. Upstream consumes the paragraph instead.
+      if (tail.lines.length > 1) prepareTarget(open, tail.lines.at(-1).text.content, opt, true)
+      return
+    }
     if (afterList) return
   }
-  const start = tail.lines[0].index
+  const start = tail?.lines[0].index
+  const hasLocalSuffix = opt._attrsRule && opt.descriptionListAttrs !== false &&
+    prepareParagraphAttributes(open, inline.children, opt, start)
+  if (!tail) return protectBody(inline, afterList || afterTable, opt)
   if (!!start !== !!tail.body) return
   if (opt.descriptionListAttrs === 'parse') {
     const attrs = final ? listAttrs : []
@@ -317,7 +327,10 @@ export function appendParagraph(out, open, inline, close, final, listAttrs, opt)
     shortenParagraph(open, inline, close, tail)
   } else {
     ensureDelegateAttrsAvailable(opt)
-    delegateLines(out, open, inline, close, tail, opt, final, false)
+    delegateLines(out, open, inline, close, tail, opt, final, hasLocalSuffix)
+    // The retained attribute line already has a hard break. Only the
+    // raw paragraph after a list or table can still need protection.
+    if (!hasLocalSuffix && !afterList && !afterTable) return
   }
   protectBody(inline, afterList || afterTable, opt)
 }
@@ -328,18 +341,15 @@ function delegateListAttributes(out, open, inline, close, tail, opt) {
   const { lines } = tail
   // The host's list rule requires a single text child. Only standard
   // braces can be combined safely. Give other delimiters separate targets.
-  if (!usesBraces(opt)) {
-    if (lines.length > 1) delegateLines(out, open, inline, close, tail, opt, true, true)
-    else inline.content = inline.children[0].content = lines[0].rawBlock
-    return
+  if (lines.length > 1 && !opt._usesBraces) {
+    return delegateLines(out, open, inline, close, tail, opt, true)
   }
-  if (lines.length === 1 && lines[0].rawBlock === inline.content) return
-  const text = lines[0].text
-  text.content = inline.content = lines.length === 1 ? lines[0].rawBlock : joinBraceGroups(lines)
-  inline.children = [text]
+  const first = lines[0]
+  inline.content = first.text.content = lines.length === 1 ? first.rawBlock : joinBraceGroups(lines)
+  if (inline.children.length !== 1) inline.children = [first.text]
 }
 
-function delegateLines(out, open, inline, close, tail, opt, final, onList) {
+function delegateLines(out, open, inline, close, tail, opt, final, hasLocalSuffix) {
   let { lines } = tail
   pendingAttrs(opt).migrate = true
   // Delegate simple classes and IDs together. Keep the source lines for
@@ -348,13 +358,13 @@ function delegateLines(out, open, inline, close, tail, opt, final, onList) {
     inline.children.length = lines[1].index
     lines = [{ ...lines[0], rawBlock: joinBraceGroups(lines) }]
   }
-  for (const line of lines) line.text.content = line.rawBlock
   // A local attribute on the body needs its own target.
   const first = lines[0]
-  const keepFirst = tail.body ? !tail.body.includes(first.rawBlock.at(-1)) : lines.length === 1
+  const keepFirst = tail.body ? !hasLocalSuffix : lines.length === 1
   const keptLines = keepFirst ? 1 : 0
-  open[PENDING_ATTRS] = { inline, close, tail, lines, final, onList, keptLines, previous: open.attrs }
+  open[PENDING_ATTRS] = { inline, close, tail, lines, final, keptLines, previous: open.attrs }
   if (keepFirst) {
+    first.text.content = first.rawBlock
     if (first.separator) {
       first.breakType = first.separator.type
       first.separator.type = 'hardbreak'
@@ -373,7 +383,7 @@ function delegateLines(out, open, inline, close, tail, opt, final, onList) {
     target[ATTR_CARRIER] = true
     prepareTarget(target, line.rawBlock, opt)
     const group = createBlock(inline, 'inline', '', 0, inline.level)
-    group.content = line.text.content
+    group.content = line.text.content = line.rawBlock
     group.children = [line.text]
     line.target = target
     line.group = group
@@ -396,17 +406,18 @@ function isAttributeParagraph(tokens, index, owner) {
   // A custom delimiter group has a placeholder followed by one paragraph
   // per line. Collect them in the same run as subsequent attribute blocks.
   const pending = paragraph[PENDING_ATTRS]
-  if (pending) return pending.onList && pending.tail.lines.every(line => !line.text.content)
+  if (pending) return target && pending.lines.every(line => !line.text.content)
   const inline = tokens[index + 1]
   // A recognized line may have lost all attributes to the host's filters.
   return isEmptyInline(inline) && (paragraph.attrs?.length || target || paragraph[ATTR_CARRIER])
 }
 
-function finishParagraph(open, pending, owner) {
-  const { inline, close, tail, lines, final, onList, keptLines, previous } = pending
+function finishParagraph(open, pending, list) {
+  const { inline, close, tail, lines, final, keptLines, previous } = pending
+  const target = open[FOLLOWING_ATTRS]
   const first = lines[0]
   if (first.breakType) first.separator.type = first.breakType
-  if (!owner || lines.some(line => line.text.content)) {
+  if ((!target && !list) || lines.some(line => line.text.content)) {
     // Restore unclaimed text after linkify and typographer have run.
     if (keptLines) open.attrs = previous
     for (let i = keptLines; i < lines.length; i++) {
@@ -425,22 +436,24 @@ function finishParagraph(open, pending, owner) {
   }
 
   if (keptLines) {
-    // linkify or another core rule can shift either end of the line.
-    const start = inline.children.lastIndexOf(first.separator ?? first.text)
+    // Linkify can shift the separator. Strong-ja can append empty text
+    // to the consumed line. Leave any later visible tokens intact.
+    const { children } = inline
+    const start = children.lastIndexOf(first.separator ?? first.text)
     if (start !== -1) {
-      const count = inline.children[start + 1] === first.text ? 2 : 1
-      inline.children.splice(start, count)
+      if (lastChildIndex(children) <= start) children.length = start
+      else children.splice(start, children[start + 1] === first.text ? 2 : 1)
     }
   }
-  const attrs = final && !onList ? owner.attrs : []
+  const attrs = final && !target ? list.attrs : []
   for (const line of lines) {
     if (line.target.attrs) attrs.push(...line.target.attrs)
   }
   if (keptLines) open.attrs = previous
-  if (onList) mergeAttributes(owner, attrs)
+  if (target) mergeAttributes(target, attrs)
   else if (!final) mergeAttributes(open, attrs)
   shortenParagraph(open, inline, close, tail)
-  return (final || onList) && !tail.body
+  return final && !tail.body
 }
 
 // Compact only consumed paragraphs and collect classes once per generated dl.
@@ -486,8 +499,7 @@ export function moveParagraphAttributesToDL(tokens, pending = {}) {
       const pending = token[PENDING_ATTRS]
       if (pending) {
         delete token[PENDING_ATTRS]
-        const owner = pending.onList ? token[FOLLOWING_ATTRS] : stack.at(-1)
-        if (!finishParagraph(token, pending, owner)) {
+        if (!finishParagraph(token, pending, stack.at(-1))) {
           tokens[write++] = token
           tokens[write++] = pending.inline
           tokens[write++] = pending.close
