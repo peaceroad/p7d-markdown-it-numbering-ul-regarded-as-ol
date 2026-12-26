@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import MarkdownIt from 'markdown-it'
-import attrs from 'markdown-it-attrs'
+import attrs from './attrs.js'
 import plugin from '../index.js'
 import { checkStructure } from './check-structure.js'
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import MarkdownIt from 'markdown-it'
-import attrs from 'markdown-it-attrs'
+import attrs, { useUpstream } from './attrs.js'
 import plugin from '../index.js'
 
 function parser(mode, first, filter = {}, withDiv = false) {
@@ -193,24 +193,36 @@ for (const div of [true, false]) {
   }
 }
 
+// Some attrs versions skip trailing inline markup when locating a suffix.
+// Only normalize attributes the active host would apply to the paragraph.
+const host = new MarkdownIt().use(attrs)
 for (const first of [true, false]) {
   for (const mode of ['delegate', 'parse']) {
     const md = parser(mode, first)
-    const prefix = '- **用語**\\\n  本文 {#a ID=b #c .x .x}\n  '
+    const body = '本文 {#a ID=b #c .x .x}'
+    const prefix = '- **用語**\\\n  ' + body + '\n  '
     for (const end of [
       '*注*', '**注**', '[注](/note)', '![注](note.png)',
       '*注*{.note}', '[注](/note){.note}', '![注](note.png){.note}'
     ]) {
       const src = prefix + end
+      const earlier = src + '\n  {.last}\n\n  続き'
+      const filtered = parser(mode, first, { allowedAttributeValues: ['a', 'b'] })
+      if (!useUpstream) {
+        const content = body + '\n' + host.renderInline(end)
+        const wrap = html => '<dl>\n<dt>用語</dt>\n<dd>\n' + html + '</dd>\n</dl>\n'
+        assert.equal(md.render(src), wrap('<p>' + content + '</p>\n'))
+        assert.equal(md.render(earlier), wrap('<p class="last">' + content + '</p>\n<p>続き</p>\n'))
+        assert.ok(filtered.render(src).includes(body))
+        continue
+      }
       const [p] = owners(md, src)
       check(p, 'p', 'c')
       assert.equal(p.attrGet('class'), 'x')
       if (end.endsWith('{.note}')) assert.ok(md.render(src).includes('class="note"'))
-      const earlier = src + '\n  {.last}\n\n  続き'
       const [combined] = owners(md, earlier)
       check(combined, 'p', 'c')
       assert.equal(combined.attrGet('class'), 'x last')
-      const filtered = parser(mode, first, { allowedAttributeValues: ['a', 'b'] })
       check(owners(filtered, src)[0], 'p', 'b')
     }
     for (const end of ['追記', '\x60注\x60']) {

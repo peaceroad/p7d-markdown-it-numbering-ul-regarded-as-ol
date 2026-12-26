@@ -255,8 +255,8 @@ export function appendFollowingAttributes(out, tokens, end, opt, owner = out[0])
 
 // The host checks only the raw paragraph's ends after a list or table.
 // Keep its children available for local attributes. Protect the surviving
-// text after built-in parsing, which can expose another soft break.
-function protectBody(inline, afterBlock, opt, checkBreak) {
+// text after splitting off attribute lines, which can expose a soft break.
+function protectBody(inline, afterBlock, opt) {
   if (!opt._attrsRule) return
   if (afterBlock && mayContainAttributes(inline.content, opt) &&
       (opt.descriptionListAttrs === 'delegate' || !consumesLine(inline.content, opt))) {
@@ -265,7 +265,6 @@ function protectBody(inline, afterBlock, opt, checkBreak) {
     pending.bodies.push([inline, inline.content])
     inline.content = ''
   }
-  if (!checkBreak) return
   const last = inline.children.at(-1)
   const separator = inline.children.at(-2)
   if (separator?.type !== 'softbreak' || last?.type !== 'text' ||
@@ -288,7 +287,7 @@ export function appendParagraph(out, open, inline, close, final, listAttrs, opt)
   if (opt._attrsRule && opt.descriptionListAttrs !== false) {
     prepareParagraphAttributes(open, inline.children, opt, tail?.lines[0].index)
   }
-  if (!tail) return protectBody(inline, afterList || afterTable, opt, true)
+  if (!tail) return protectBody(inline, afterList || afterTable, opt)
 
   if (!tail.body) {
     // A generated child already had the chance to claim this paragraph.
@@ -316,12 +315,11 @@ export function appendParagraph(out, open, inline, close, final, listAttrs, opt)
     }
     inline.children.length = start
     shortenParagraph(open, inline, close, tail)
-    return protectBody(inline, afterList || afterTable, opt, true)
+  } else {
+    ensureDelegateAttrsAvailable(opt)
+    delegateLines(out, open, inline, close, tail, opt, final, false)
   }
-
-  ensureDelegateAttrsAvailable(opt)
-  protectBody(inline, afterList || afterTable, opt, false)
-  delegateLines(out, open, inline, close, tail, opt, final, false)
+  protectBody(inline, afterList || afterTable, opt)
 }
 
 const joinBraceGroups = lines => '{' + lines.map(line => line.rawBlock.slice(1, -1)).join(' ') + '}'
@@ -356,20 +354,19 @@ function delegateLines(out, open, inline, close, tail, opt, final, onList) {
   const keepFirst = tail.body ? !tail.body.includes(first.rawBlock.at(-1)) : lines.length === 1
   const keptLines = keepFirst ? 1 : 0
   open[PENDING_ATTRS] = { inline, close, tail, lines, final, onList, keptLines, previous: open.attrs }
-  if (first.separator) {
-    first.breakType = first.separator.type
-    first.separator.type = 'hardbreak'
-  }
   if (keepFirst) {
+    if (first.separator) {
+      first.breakType = first.separator.type
+      first.separator.type = 'hardbreak'
+    }
     first.target = open
     open.attrs = null
     prepareTarget(open, first.rawBlock, opt)
     if (lines.length === 1) return
   }
 
-  // Keep the first separator with the body. Otherwise a single text child
-  // such as {{variable}} can be mistaken for attrs on a preceding list.
-  inline.children.length = keepFirst ? lines[1].index : first.index + (first.breakType ? 1 : 0)
+  // A trailing break would hide the body's own suffix from markdown-it-attrs.
+  inline.children.length = keepFirst ? lines[1].index : first.index
   for (let i = keptLines; i < lines.length; i++) {
     const line = lines[i]
     const target = createBlock(open, 'paragraph_open', 'p', 1, open.level)
@@ -414,7 +411,7 @@ function finishParagraph(open, pending, owner) {
     if (keptLines) open.attrs = previous
     for (let i = keptLines; i < lines.length; i++) {
       const line = lines[i]
-      if (line.separator && !line.breakType) inline.children.push(line.separator)
+      if (line.separator) inline.children.push(line.separator)
       for (const child of line.group.children) inline.children.push(child)
     }
     if (lines !== tail.lines) {
@@ -427,7 +424,7 @@ function finishParagraph(open, pending, owner) {
     return false
   }
 
-  if (keptLines || first.breakType) {
+  if (keptLines) {
     // linkify or another core rule can shift either end of the line.
     const start = inline.children.lastIndexOf(first.separator ?? first.text)
     if (start !== -1) {

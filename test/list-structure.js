@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import mdit from 'markdown-it'
-import attrs from 'markdown-it-attrs'
+import attrs, { useUpstream } from './attrs.js'
 import deflist from 'markdown-it-deflist'
 import strongJa from '@peaceroad/markdown-it-strong-ja'
 import plugin from '../index.js'
@@ -538,6 +538,20 @@ for (const order of ['sp', 'ps', 'asp', 'aps', 'pas', 'psa', 'sap', 'spa']) {
     const withId = repairedTerm.replace('日本**', '日本** {#term}')
     assert.match(parser.render(withId), /<dt id="term">A<em>「見本」<\/em>日本<\/dt>/, order)
 
+    // With the fork, a new parent item ends the child's claim on attributes.
+    // Upstream 5.0.1 can instead target the last list it opened.
+    if (!useUpstream) {
+      const base = '- ① 親\n  - ① 子\n- ② 次'
+      for (const gap of ['\n', '\n\n']) {
+        const input = base + gap + '{#steps start=8}'
+        const tokens = parser.parse(input, {})
+        const lists = tokens.filter(t => t.type === 'ordered_list_open')
+        assert.deepEqual(lists.map(t => [t.attrGet('id'), t.attrGet('start')]), [['steps', '8'], [null, null]], order)
+        assert.deepEqual(labels(parser, input), ['⑧', '①', '⑨'], order)
+        assert.doesNotMatch(parser.render(input), /<p[ >]/, order)
+      }
+    }
+
     // A child list owns its attribute paragraph even when another rule adds
     // an empty text token. An unrelated attribute on the parent cannot change it.
     for (const marker of ['- ', '- ③ ']) {
@@ -774,6 +788,24 @@ for (const withDiv of [true, false]) {
   assert.equal(parser.render(two).match(/<dl>/g).length, 2)
 }
 
+// Two consecutive attribute-only lines are ambiguous across attrs releases.
+// The child item and its list must follow the host, even after flattening.
+{
+  const tail = '\n    {.child-item}\n{.nested-list}'
+  const item = useUpstream ? '<li class="child-item">Child\n</li>' : '<li>Child\n{.child-item}</li>'
+  assert.equal(mdit().use(attrs).render('- Child' + tail), '<ul class="nested-list">\n' + item + '\n</ul>\n')
+  const child = '<ol type="a" start="2" class="ol-lower-latin nested-list" data-marker-suffix=".">\n' + item + '\n</ol>'
+  for (const unremoveUlNest of [true, false]) {
+    for (const parser of [
+      mdit().use(attrs).use(plugin, { unremoveUlNest }),
+      mdit().use(plugin, { unremoveUlNest }).use(attrs)
+    ]) {
+      const html = parser.render('- 1. Parent\n    - b. Child' + tail)
+      assert.ok(html.includes(child), html)
+    }
+  }
+}
+
 for (const order of ['before', 'after']) {
   for (const withDiv of [false, true]) {
     const make = (mode = 'delegate', filter) => {
@@ -821,6 +853,7 @@ for (const order of ['before', 'after']) {
       }
       const alternate = make('delegate', { leftDelimiter: '[', rightDelimiter: ']' })
       assert.match(alternate.render(base + '\n  {.x}'), /<p>説明\n\{\.x\}<\/p>/)
+      assert.equal(alternate.render(base + ' [.local]\n  [.group]'), parser.render(stacked))
       const filtered = make('delegate', { allowedAttributes: ['id'] })
       assert.equal(filtered.render(base + '\n  {.日本語}'), filtered.render(base))
       for (const value of ['A *B*', 'A \x60B\x60', '[A](/ref)']) {
@@ -1001,17 +1034,25 @@ for (const order of ['before', 'after']) {
       }
     }
 
-    // The table rule can consume the original paragraph before DL migration.
-    // Temporary attribute targets must not survive as empty paragraphs.
+    // A host that leaves multiple lines after a table to its paragraph rules
+    // can target an enclosing dd, div or dl. Compare the same nesting with
+    // the host running directly on the generated blocks, without DL migration.
     for (const filter of [undefined, { allowedAttributes: ['id'] }]) {
       const body = '| A | B |\n| --- | --- |\n| 1 | 2 |\n\n{.one}\n{.two}'
-      const input = '- **表**\n\n  ' + body.replaceAll('\n', '\n  ') + '\n- **次**\\\n  説明\n  {.next}'
+      const first = '- **表**\n\n  ' + body.replaceAll('\n', '\n  ')
+      const pair = first + '\n- **次**\\\n  説明'
+      const input = pair + '\n  {.next}'
       const d = make('delegate', filter)
-      const expected = mdit().use(attrs, filter).render(body)
+      const reference = mdit().use(plugin, {
+        descriptionList: true, descriptionListWithDiv: withDiv, descriptionListAttrs: false
+      })
+      const host = d.core.ruler.__rules__.find(rule => rule.name === 'curly_attributes').fn
+      reference.core.ruler.before('linkify', 'test_table_attrs', host)
+      assert.equal(d.render(first), reference.render(first))
+      const expected = reference.render(pair)
       const html = d.render(input)
-      assert.ok(html.includes('<dd>\n' + expected + '</dd>'), html)
+      assert.equal(html, filter ? expected : expected.replace('<dl>', '<dl class="next">'))
       assert.match(html, /<dt>次<\/dt>\n<dd>\n<p>説明<\/p>/)
-      assert.match(html, filter ? /^<dl>/ : /^<dl class="next">/)
       checkStructure(d.parse(input, {}), input)
       const table = '- **語**\n\n  | 列 |\n  |---|\n\n  '
       for (const text of ['{{変数}}', '{名前} を説明 {#local}', '{名前} と *強調* {#local}']) {
@@ -1281,6 +1322,18 @@ for (const body of ['**強調**', '*斜体*', '~~削除~~', '[リンク](/link)'
 }
 
 // Attribute filters and the final HTML counter decide which number is visible.
+// Compare with native lists: 5.0.1 targets the last list opener, while
+// newer rules may use the list containing the current item.
+const listHost = mdit().use(attrs)
+function targetsParent(src) {
+  const lists = listHost.parse(src + '\n{.target}', {}).filter(t => t.tag === 'ol' || t.tag === 'ul')
+  const owners = lists.filter(t => t.attrGet('class') === 'target')
+  assert.equal(owners.length, 1)
+  return owners[0] === lists[0]
+}
+const parentAfterOrdered = targetsParent('1. 親\n   1. 子\n2. 次')
+const parentAfterBullet = targetsParent('1. 親\n   - 子\n2. 次')
+const bulletAfterOrdered = targetsParent('- 親\n  1. 子\n- 次')
 for (const order of ['before', 'after']) {
   const make = (options = {}, attrsOptions) => {
     const parser = mdit()
@@ -1291,14 +1344,28 @@ for (const order of ['before', 'after']) {
   }
   assert.match(make().render('- ① {#first}'), /①<\/span><\/li>/)
   const numbered = make()
+  // Exercise the no-blank-line variants of the nested list fixtures.
+  for (const [first, next, group] of [
+    ['- 1. Parent {.parent-item}\n    - a. Child one {.child-red}\n    - b. Child two {.child-blue}',
+      '- 2. Another parent', '{.parent-list data-level="1"}'],
+    ['- a. Top level alpha {.top-item}\n    - 1. Nested decimal\n    - 2. Second nested',
+      '- b. Second alpha', '{.main-alpha}']
+  ]) {
+    const src = first + '\n' + next + '\n' + group
+    const explicit = parentAfterOrdered
+      ? first + '\n' + next + '\n\n' + group
+      : first + '\n    ' + group + '\n' + next
+    assert.equal(numbered.render(src), numbered.render(explicit), src)
+    checkStructure(numbered.parse(src, {}), src)
+  }
   const reversed = '- ① 甲\n- ② 乙\n- ③ 丙\n{reversed}'
   assert.deepEqual(labels(numbered, reversed), ['③', '②', '①'])
   assert.deepEqual(labels(numbered, reversed.replace('{reversed}', '{reversed start=7}')), ['⑦', '⑥', '⑤'])
   assert.deepEqual(labels(numbered, reversed.replace('乙', '乙 {value=8}')), ['③', '⑧', '⑦'])
   const nested = reversed.replace('甲', '甲\n  - ① 子\n  - ② 子')
-  // markdown-it-attrs attaches to the nearest list unless separated by a blank.
-  assert.deepEqual(labels(numbered, nested), ['①', '②', '①', '②', '③'])
-  assert.deepEqual(labels(numbered, nested.replace('{reversed}', '\n{reversed}')), ['③', '①', '②', '②', '①'])
+  const reverseParent = ['③', '①', '②', '②', '①']
+  assert.deepEqual(labels(numbered, nested), parentAfterOrdered ? reverseParent : ['①', '②', '①', '②', '③'])
+  assert.deepEqual(labels(numbered, nested.replace('{reversed}', '\n{reversed}')), reverseParent)
   assert.deepEqual(labels(make({}, { allowedAttributes: ['class'] }), reversed), ['①', '②', '③'])
   const all = make({ alwaysMarkerSpan: true })
   assert.deepEqual(labels(all, '1. 甲\n2. 乙\n{reversed=false}'), ['2.', '1.'])
@@ -1330,9 +1397,19 @@ for (const order of ['before', 'after']) {
     if (!options.useCounterStyle) assert.deepEqual(labels(parser, src), ['⑧', '⑨'])
   }
   const nestedStart = '- ③ 親\n  - ⑤ 子\n- ④ 次'
-  assert.deepEqual(labels(numbered, nestedStart + '\n{START=8}'), ['③', '⑧', '④'])
+  const startLabels = parentAfterOrdered ? ['⑧', '⑤', '⑨'] : ['③', '⑧', '④']
+  assert.deepEqual(labels(numbered, nestedStart + '\n{START=8}'), startLabels)
   assert.deepEqual(labels(numbered, nestedStart + '\n\n{START=8}'), ['⑧', '⑤', '⑨'])
-  assert.deepEqual(labels(numbered, '- 親\n  - ⑤ 子\n- 次\n{START=8}'), ['⑧'])
+  assert.deepEqual(labels(numbered, '- 親\n  - ⑤ 子\n- 次\n{START=8}'), bulletAfterOrdered ? ['⑤'] : ['⑧'])
+  assert.deepEqual(labels(numbered, '- ③ 親\n  - 子\n- ④ 次\n{START=8}'), parentAfterBullet ? ['⑧', '⑨'] : ['③', '④'])
+  const attributed = nestedStart + '\n{START=8 CLASS=wide .wide #a ID=b #c}'
+  const lists = numbered.parse(attributed, {}).filter(t => t.type === 'ordered_list_open')
+  const owner = lists[parentAfterOrdered ? 0 : 1]
+  assert.equal(owner.attrGet('start'), '8')
+  assert.equal(owner.attrGet('id'), 'c')
+  assert.equal(owner.attrGet('class'), 'ol-circled-decimal wide')
+  assert.ok(lists.every(t => !Object.hasOwn(t, 'attrSet') && t.attrs.every(([k]) => k === k.toLowerCase())))
+  assert.deepEqual(labels(numbered, attributed), startLabels)
   for (const tail of ['補足\n  {START=8}', '> 引用\n  > {START=8}']) {
     assert.deepEqual(labels(numbered, '- ③ 甲\n- ④ 乙\n\n  ' + tail), ['⑧', '⑨'])
   }

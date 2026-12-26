@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import markdownit from 'markdown-it'
-import mditAttrs from 'markdown-it-attrs'
+import mditAttrs from '@peaceroad/markdown-it-attrs'
 import mditNumberingUlRegardedAsOl from '../../index.js'
 
 const makeRng = (seed) => {

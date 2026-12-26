@@ -88,6 +88,18 @@ const sequences = [
 - 2️⃣ 集合`
   },
   {
+    title: '子リストから親に戻った後の属性',
+    note: '親の項目に戻ってから開始番号を指定すると、親は⑧、⑨、子は①になります。「ID のみ許可」に切り替えると、親に steps だけが残ります。',
+    modes: [
+      { name: '既定 ＋ attrs', options: {}, attrs: {} },
+      { name: 'ID のみ許可', options: {}, attrs: { allowedAttributes: ['id'] } }
+    ],
+    source: `- ① 原稿を用意する
+  - ① 章立てを確認する
+- ② 校正を依頼する
+{#steps start=8}`
+  },
+  {
     title: '番号の属性と表示',
     note: '上のリストでは role="list" を指定した親に数字、子に丸数字が付きます。下のリストは START と REVERSED で⑧から降順になり、VALUE で⑤に飛びます。クラスだけを許可した設定とも見比べてください。',
     modes: [

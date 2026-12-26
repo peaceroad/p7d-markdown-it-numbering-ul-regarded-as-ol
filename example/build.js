@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import MarkdownIt from 'markdown-it'
-import attrs from 'markdown-it-attrs'
+import attrs from '@peaceroad/markdown-it-attrs'
 import numbering from '../index.js'
 import catalog from './markers.js'
 import samples, { markers } from './samples.js'

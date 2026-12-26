@@ -87,11 +87,12 @@
     - a. Child one {.child-red}
     - b. Child two {.child-blue}
 - 2. Another parent
+
 {.parent-list data-level="1"}
 [HTML]
-<ol type="1" class="ol-decimal" data-marker-suffix=".">
+<ol type="1" class="ol-decimal parent-list" data-marker-suffix="." data-level="1">
 <li class="parent-item">Parent
-<ol type="a" class="ol-lower-latin parent-list" data-marker-suffix="." data-level="1">
+<ol type="a" class="ol-lower-latin" data-marker-suffix=".">
 <li class="child-red">Child one</li>
 <li class="child-blue">Child two</li>
 </ol>
@@ -224,11 +225,12 @@ Text between lists.
     - 1. Nested decimal
     - 2. Second nested
 - b. Second alpha
+
 {.main-alpha}
 [HTML]
-<ol type="a" class="ol-lower-latin" data-marker-suffix=".">
+<ol type="a" class="ol-lower-latin main-alpha" data-marker-suffix=".">
 <li class="top-item">Top level alpha
-<ol type="1" class="ol-decimal main-alpha" data-marker-suffix=".">
+<ol type="1" class="ol-decimal" data-marker-suffix=".">
 <li>Nested decimal</li>
 <li>Second nested</li>
 </ol>
@@ -356,15 +358,13 @@ Text between lists.
 
 [Markdown]
 - 1. Parent
-    - b. Child
-    {.list-block}
+    - b. Child {.list-block}
 {.root-block}
 [HTML]
 <ol type="1" class="ol-decimal" data-marker-suffix=".">
 <li>Parent
 <ol type="a" start="2" class="ol-lower-latin root-block" data-marker-suffix=".">
-<li class="list-block">Child
-</li>
+<li class="list-block">Child</li>
 </ol>
 </li>
 </ol>

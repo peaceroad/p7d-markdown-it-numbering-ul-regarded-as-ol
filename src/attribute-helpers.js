@@ -169,9 +169,8 @@ function attributeSuffix(text, opt, checkLine = false) {
   if (start >= 0) return text.slice(start)
 }
 
-// A complete group after a soft break goes to the nearest list. The host
-// then checks the preceding text for an independent item suffix.
-export function prepareItemAttributes(item, inline, list, opt) {
+// The host checks the list suffix first, then the preceding item suffix.
+export function prepareItemAttributes(item, inline, list, opt, lastList) {
   const children = inline.children
   const last = children?.at(-1)
   if (last?.type !== 'text') return
@@ -179,7 +178,11 @@ export function prepareItemAttributes(item, inline, list, opt) {
   const raw = attributeSuffix(last.content, opt, soft)
   if (!raw) return
   const line = soft && raw === last.content
-  if (line && list) prepareTarget(list, raw, opt, true)
+  if (line) {
+    if (list) prepareTarget(list, raw, opt, true)
+    // markdown-it-attrs 5.0.1 can still write to a closed child list.
+    if (lastList && lastList !== list) prepareTarget(lastList, raw, opt, true)
+  }
   if (!item) return
   // With unknown or multi-character delimiters the ends alone do not
   // establish a whole group. Keep both possible targets in that case.
@@ -198,15 +201,13 @@ export function prepareItemAttributes(item, inline, list, opt) {
 // without reparsing values or moving any attribute between elements.
 export function prepareOrderedAttributes(tokens, opt) {
   const opens = []
-  let nearestList
+  let lastList
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i]
     if (token.nesting > 0) {
       opens[token.level] = token
-      // For an item's soft break the host searches backwards for the
-      // most recent list opener, even if a nested list has already closed.
-      if (token.type === 'ordered_list_open') nearestList = token
-      else if (token.type === 'bullet_list_open') nearestList = null
+      if (token.type === 'ordered_list_open') lastList = token
+      else if (token.type === 'bullet_list_open') lastList = null
       continue
     }
     if (token.type === 'ordered_list_close' && tokens[i + 1]?.type === 'paragraph_open') {
@@ -219,8 +220,9 @@ export function prepareOrderedAttributes(tokens, opt) {
     if (token.type !== 'inline') continue
     const item = tokens[i - 2]
     if (item?.type === 'list_item_open') {
-      const ordered = opens[item.level - 1]?.type === 'ordered_list_open'
-      if (ordered || nearestList) prepareItemAttributes(ordered ? item : null, token, nearestList, opt)
+      const parent = opens[item.level - 1]
+      const list = parent?.type === 'ordered_list_open' ? parent : null
+      if (list || lastList) prepareItemAttributes(list ? item : null, token, list, opt, lastList)
       continue
     }
 

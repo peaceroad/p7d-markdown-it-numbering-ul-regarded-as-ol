@@ -1,9 +1,6 @@
-# Comparison: List Attr Behavior in `markdown-it-attrs` and This Plugin
+# List attributes with markdown-it and this plugin
 
-This document summarizes how list-related attrs are attached:
-
-- in `markdown-it + markdown-it-attrs` (baseline), and
-- in `markdown-it + markdown-it-attrs + @peaceroad/markdown-it-numbering-ul-regarded-as-ol`.
+These examples compare markdown-it with an attribute plugin alone and with the numbering plugin added. The default examples use `@peaceroad/markdown-it-attrs` 5.0.1-p7d.2. We also test upstream `markdown-it-attrs` 5.0.1. Register one of the two.
 
 ## Baseline Rule
 
@@ -17,8 +14,7 @@ Markdown:
 ```markdown
 - Parent
     - Child1
-    - Child2
-    {.nested-end}
+    - Child2 {.nested-end}
 {.root-end}
 ```
 
@@ -29,8 +25,7 @@ HTML (`markdown-it-attrs` only):
 <li>Parent
 <ul class="root-end">
 <li>Child1</li>
-<li class="nested-end">Child2
-</li>
+<li class="nested-end">Child2</li>
 </ul>
 </li>
 </ul>
@@ -43,15 +38,13 @@ HTML (with this plugin):
 <li>Parent
 <ul class="root-end">
 <li>Child1</li>
-<li class="nested-end">Child2
-</li>
+<li class="nested-end">Child2</li>
 </ul>
 </li>
 </ul>
 ```
 
-Result: same behavior.  
-`{.nested-end}` attaches to nested child `<li>`, `{.root-end}` attaches to nested `<ul>`.
+Both configurations attach `{.nested-end}` to the last child item and `{.root-end}` to the nested list. If you move `{.nested-end}` onto a separate line immediately before `{.root-end}`, the fork preserves the first group as text. Upstream 5.0.1 applies it to the item.
 
 ## Example B: Numbered marker conversion case
 
@@ -60,8 +53,7 @@ Markdown:
 ```markdown
 - 1. Parent
     - a. Child1
-    - b. Child2
-    {.nested-end}
+    - b. Child2 {.nested-end}
 {.root-end}
 ```
 
@@ -75,8 +67,7 @@ HTML (`markdown-it-attrs` only):
 </ol>
 <ul class="root-end">
 <li>a. Child1</li>
-<li class="nested-end">b. Child2
-</li>
+<li class="nested-end">b. Child2</li>
 </ul>
 </li>
 </ul>
@@ -89,15 +80,13 @@ HTML (with this plugin):
 <li>Parent
 <ol type="a" class="ol-lower-latin root-end" data-marker-suffix=".">
 <li>Child1</li>
-<li class="nested-end">Child2
-</li>
+<li class="nested-end">Child2</li>
 </ol>
 </li>
 </ol>
 ```
 
-Result: structure changes (`ul`/text markers become normalized `ol`), but attr anchoring rule is still nearest-block.  
-No post-pass migration to a parent/root list is performed.
+The numbering plugin converts the markers to ordered lists. The item and list classes stay on their respective targets.
 
 ## Example C: Tail attrs after a `- 1.` list
 
@@ -135,7 +124,7 @@ HTML (with this plugin):
 </ol>
 ```
 
-Result: the plugin flattens list scaffolding, so the nearest target list is different; attrs stay nearest-block in both modes.
+Flattening removes the outer bullets, so the class now applies to the single ordered list.
 
 ## Example D. Marker spans and explicit numbers
 
@@ -159,6 +148,17 @@ A list with `reversed` counts down. An omitted start uses the number of direct i
 ```
 
 The outer labels read ② and ①. The inner labels remain ① and ②.
+
+When the source returns to a parent item, the fork can also identify the parent without a blank line.
+
+```md
+- ① 親
+  - ① 子
+- ② 次
+{#steps start=8}
+```
+
+The fork applies both attributes to the parent. Its labels read ⑧ and ⑨, and the child remains ①. Upstream 5.0.1 targets the child here. A blank line before the attribute group selects the parent with either plugin.
 
 The host chooses the target and filters the original attribute names and values. On an ordered list and its direct items, the plugin matches accepted names without regard to ASCII case. The last accepted value overrides any generated or earlier value. Classes keep their first occurrence in order. The following labels read ⑧, ⑤, ④.
 
@@ -217,7 +217,7 @@ The first description paragraph contains only an attribute. This keeps the bulle
   *注記*{.note}
 ```
 
-The paragraph after the heading is visible even when the original bullet list was tight. The host can find its suffix before trailing emphasis, a link or an image. Attributes on the inline element stay there.
+The paragraph after the heading is visible even when the original bullet list was tight. The fork keeps the first attribute group visible because the paragraph continues. The class on the emphasis stays on the inline element.
 
 ```html
 <dl>
@@ -225,15 +225,17 @@ The paragraph after the heading is visible even when the original bullet list wa
 <dd>
 <p>原稿を印刷所に渡します。</p>
 <h2>仕様</h2>
-<p id="final" class="detail">補足
+<p>補足 {#draft ID=review #final .detail .detail}
 <em class="note">注記</em></p>
 </dd>
 </dl>
 ```
 
+Upstream 5.0.1 treats the group before the emphasis as a paragraph attribute. In that case the paragraph opens with `<p id="final" class="detail">`. To get this result with either plugin, move the group to the end of the paragraph after a space.
+
 ## Registering strong-ja
 
-With `markdown-it-attrs` 5.0.1 and `@peaceroad/markdown-it-strong-ja` 0.11.0, register the attribute plugin first.
+The fork accepts either registration order with `@peaceroad/markdown-it-strong-ja` 0.11.0. When pairing that version with upstream `markdown-it-attrs` 5.0.1, register the attribute plugin first.
 
 ```js
 md.use(markdownItAttrs).use(strongJa).use(mditNumberingUl, { descriptionList: true })
@@ -246,13 +248,13 @@ md.use(markdownItAttrs).use(strongJa).use(mditNumberingUl, { descriptionList: tr
 {#steps start=8}
 ```
 
-This order gives the list `id="steps"` and `start="8"`. In the reverse order, strong-ja can append an empty text token to a line containing `#`. The list rule in markdown-it-attrs expects a single text token, so the attributes can land on an empty paragraph after the list. The same happens without this numbering plugin.
+This order gives the list `id="steps"` and `start="8"`. In the reverse order, strong-ja 0.11.0 can append an empty text token to a line containing `#`. Upstream 5.0.1 expects a single text token and can put the attributes on an empty paragraph after the list. The fork ignores the extra token.
 
 Inside a generated `<dd>`, this plugin tracks attribute paragraphs belonging to a direct child list. If the host consumes the text but leaves the paragraph, the child receives the accepted attributes in either order.
 
 ## Block and inline rendering
 
-Use `md.render()` for lists and standalone attribute lines. With `markdown-it-attrs` 5.0.1, `md.render('Body\n{.note}')` produces `<p class="note">Body</p>`. In `renderInline()` or `parseInline()` the same input has no block to receive the class. The companion plugin leaves the line visible and reports an error through `errorHandler` or the console. This occurs with the companion alone and with this plugin in either order. An inline target such as `**Body**{.note}` works in `renderInline()`.
+Use `md.render()` for lists and standalone attribute lines. Both attribute plugins render `Body\n{.note}` as `<p class="note">Body</p>`. In `renderInline()` and `parseInline()`, there is no block to receive the class. The fork leaves the line visible without an error. Upstream 5.0.1 on its own also leaves the line visible, but reports an error through `errorHandler` or the console. An inline target such as `**Body**{.note}` works with both.
 
 ## Notes
 
