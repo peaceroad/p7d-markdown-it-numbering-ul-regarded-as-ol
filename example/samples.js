@@ -278,7 +278,7 @@ const terms = [
   },
   {
     title: '記述リストの属性',
-    note: '既定の delegate では markdown-it-attrs の許可設定が有効です。parse はこのプラグイン単独で属性を読み取ります。生成された HTML でクラスと ID の違いを確認できます。',
+    note: '「delegate ＋ ID のみ許可」では、dl に id="index" が残り、term と glossary のクラスは付きません。「parse」では、箇条書きプラグインが単独で属性を読み取ります。',
     modes: attributes,
     source: `- **索引** {.term}\\
   用語を探すための一覧です。
@@ -372,7 +372,7 @@ const terms = [
   },
   {
     title: '角括弧と連続する属性行',
-    note: 'markdown-it-attrs の区切りを角括弧にします。子の ID は child です。親の二つのクラスと ID はインデントを戻して指定します。',
+    note: '属性の区切りを角括弧にします。子の ID は child です。親の二つのクラスと ID はインデントを戻して指定します。',
     modes: [
       { name: '角括弧で委譲', options: { descriptionList: true }, attrs: brackets },
       { name: 'ID のみ許可', options: { descriptionList: true }, attrs: { ...brackets, allowedAttributes: ['id'] } },
@@ -534,7 +534,7 @@ const boundaries = [
   },
   {
     title: '見出しの後の段落と注記',
-    note: '空行がなくても、見出しの後の補足は独立した p になります。補足には最後の ID と一つのクラスが残り、注記のクラスは em に付きます。',
+    note: '見出しの直後に空行がなくても、「補足」から段落が始まります。「注記」も同じ段落に続くため、「補足」の後の属性指定は本文に残ります。「注記」の em には class="note" が付きます。',
     modes: [delegated[0], combined, { name: 'div で囲む', options: { descriptionListWithDiv: true }, attrs: {} }],
     source: `- **入稿**\\
   原稿を印刷所に渡します。

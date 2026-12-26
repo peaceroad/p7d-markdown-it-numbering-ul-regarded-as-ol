@@ -142,7 +142,7 @@ A change in delimiter starts another list. A blank line between siblings makes t
 
 ## Compatibility Snapshot (`false` vs `true`)
 
-With markdown-it HTML enabled and all other plugin options at their defaults, toggling this option changes 17 of the 409 fixture cases (343 distinct Markdown inputs). The counts below include repeated inputs in different fixture files.
+With markdown-it 15.2.1, `html: true` and all other plugin options at their defaults, toggling this option changes the HTML for 17 of 416 fixture cases. Counting each Markdown input once, 14 of 350 distinct inputs change. The breakdown below counts each case in `test/examples-*.txt` once, including inputs repeated in different files.
 
 - `examples-default-14-repeated-numbers.txt` (`7`)
 - `examples-option-literal-numbering-attrs-disabled.txt` (`1`)
@@ -151,7 +151,7 @@ With markdown-it HTML enabled and all other plugin options at their defaults, to
 - `examples-option-literal-numbering-fix.txt` (`2`)
 - `examples-option-literal-numbering-indent.txt` (`4`)
 
-Fourteen cases exercise nested number recovery. The other three come from the two `-disabled` fixture files, which record the plain-text output expected by default.
+The two `-disabled` files repeat three inputs to record the plain-text output expected by default.
 
 ## Representative Example
 

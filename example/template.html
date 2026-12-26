@@ -194,7 +194,8 @@
 
     function showMode() {
       const { options, attrs } = current.modes[mode.selectedIndex]
-      get('config').textContent = 'md.use(numbering' + showOptions(options) + ')' +
+      get('config').textContent = (attrs ? "import attrs from '@peaceroad/markdown-it-attrs'\n" : '') +
+        'md.use(numbering' + showOptions(options) + ')' +
         (attrs ? '.use(attrs' + showOptions(attrs) + ')' : '')
       if (current === overview) {
         cards.forEach((body, i) => {

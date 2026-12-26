@@ -76,7 +76,7 @@ Keycaps with and without the emoji variation selector U+FE0F are both accepted (
 - Standard HTML markers (decimal, latin, roman) produce an `<ol>` with a `type` attribute (for example `type="1"`, `type="a"`, `type="i"`). Custom markers (circled numbers, Katakana, Kanji, etc.) do not set a `type` attribute by default; instead the plugin emits `role="list"` on the `<ol>`.
 - When the starting number is not `1`, the plugin adds a native `start` attribute to the `<ol>` for both standard and custom markers.
 - When a marker separator is present, the plugin adds `data-marker-prefix` and/or `data-marker-suffix` attributes with the matched strings. These attributes are omitted if there is no prefix/suffix (or if the suffix is visually only whitespace). For example, `- a.` results in `data-marker-suffix="."`.
-- For custom markers the plugin inserts the visible marker text inside a `span` with the configured `markerSpanClass` (default: `li-num`). Example: `- ①` becomes `<li><span class="li-num" aria-hidden="true">①</span> A item.</li>`.
+- For custom markers the plugin inserts the visible marker text inside a `span` with the configured `markerSpanClass` (default `li-num`). A marker on its own, such as `- ①`, produces `<li><span class="li-num" aria-hidden="true">①</span></li>`.
 - When individual list item numbers jump, the plugin sets the native `value` attribute on the `li` element for both standard and custom markers.
 
 ### Structures
@@ -93,7 +93,7 @@ Keycaps with and without the emoji variation selector U+FE0F are both accepted (
 - If `- 1.` has no text, a blank line can end the inner numbered item while an indented paragraph still belongs to the outer bullet. Flattening keeps that paragraph in the item. With a bare `1.` and the same intervening blank line, markdown-it can place the paragraph outside the list.
 - When every marker represents 1, the list counts up from one. This also applies to repeated first symbols like `①`. Mixed sequences keep their explicit values, including restarts such as `①, ①, ③`. For Roman letters, the input table ends at XXX. Automatically generated spans can continue to MMMCMXCIX (3999). Beyond the supported range of a symbol family, spans display decimal numbers.
 - The active attribute plugin chooses the target after list conversion. After a nested list, leave a blank line before a group intended for the outer list. On an `<ol>` or its direct `<li>`, the last accepted explicit value overrides earlier and generated values. The host filters names and values before ASCII case folding. For example, `{START=8 start=4}` produces a single `start="4"`. Class names are combined in order without duplicates.
-- The examples use `@peaceroad/markdown-it-attrs` 5.0.1-p7d.2. Register only one attribute plugin. The fork accepts either order with `@peaceroad/markdown-it-strong-ja` 0.11.0. With upstream `markdown-it-attrs` 5.0.1 and strong-ja 0.11.0, [register attrs first](docs/markdown-it-attrs-list-behavior.md#registering-strong-ja) to keep a separate `{#id}` line on the intended list.
+- For attributes such as `{#steps start=8}`, see [Choosing an attribute plugin](#choosing-an-attribute-plugin).
 - Marker spans follow the final `start`, `reversed` and `value`. A reversed list without a valid `start` counts down from its direct item count. A `type` override does not change the symbol family chosen from Markdown. See the [attribute examples](docs/markdown-it-attrs-list-behavior.md).
 
 ### Source map behavior
@@ -116,7 +116,7 @@ Pass boolean options as `true` or `false`. Registration throws a `TypeError` for
 
 - `unremoveUlNest` (boolean) — If `true`, preserve the original `ul > li > ol` nesting instead of flattening into `ol > li`.
 - `alwaysMarkerSpan` (boolean) — Wrap markers in a `<span>` (class `markerSpanClass`, default: `li-num`). When markers are rendered as custom markers the plugin emits `role="list"` and does not set a `type` attribute on the `<ol>`. Paired parentheses stay together even with the default marker settings. Items starting with a nested list, quote or code block get their own marker before that block.
-- `useCounterStyle` (boolean) — Use CSS for marker appearance. Keep the generated class and native `start`/`value`, and skip marker spans, `type`, `role` and marker-hiding styles. A marker by itself leaves no empty paragraph unless the paragraph itself has attributes. An ID moved to the `<li>` by `markdown-it-attrs` does not keep an empty `<p>` visible. This setting takes precedence over `alwaysMarkerSpan` and `hasListStyleNone`. See the [optional CSS example](#optional-css-counter-styles).
+- `useCounterStyle` (boolean) — Use CSS for marker appearance. Keep the generated class and native `start`/`value`, and skip marker spans, `type`, `role` and marker-hiding styles. A marker by itself leaves no empty paragraph unless the paragraph itself has attributes. An ID moved to the `<li>` by the attribute plugin does not keep an empty `<p>` visible. This setting takes precedence over `alwaysMarkerSpan` and `hasListStyleNone`. See the [optional CSS example](#optional-css-counter-styles).
 - `markerSpanClass` (string) — Specify the class name applied to the marker `<span>` (default: `li-num`).
 - `hasListStyleNone` (boolean) — When the plugin emits `role="list"`, also add `style="list-style: none;"` to the `<ol>`.
 - `omitMarkerMetadata` (boolean) — If `true`, omit the `data-marker-prefix` / `data-marker-suffix` attributes.
@@ -139,8 +139,8 @@ When `descriptionList` or `descriptionListWithDiv` is enabled, the plugin conver
   - If the first description paragraph consists entirely of recognized attributes, the whole bullet list stays a `<ul>`. This also applies when a later paragraph has text or a filter rejects every attribute. Put term attributes on the term line, as in `**Term** {.note}`. A companion attribute plugin can still process the original bullets.
   - Same-line descriptions such as `- **Term** Description` are not converted.
   - Same-line backslash forms such as `- **Term**\ Description` are also not converted (the hard break marker must be followed by an actual newline).
-  - Term-line attrs are delegated to `markdown-it-attrs` by default (`descriptionListAttrs: 'delegate'`), so use `md.use(markdownItAttrs)` when you write description-list attrs. The preferred form is a single attr block (`**Term** {.a #id data-x=1}`); adjacent blocks (`**Term** {.a} {#id}`) are normalized for compatibility.
-  - Attr-like braces are kept as description text only when they are not valid description-list attrs. With `markdown-it-attrs`, forms like `{foo}` and `{文}` can be boolean attributes. With `descriptionListAttrs: false` and no attribute plugin they remain text.
+  - By default, the [attribute plugin you register](#choosing-an-attribute-plugin) handles term attributes (`descriptionListAttrs: 'delegate'`). Prefer a single group such as `**Term** {.a #id data-x=1}`. The plugin also accepts adjacent groups such as `**Term** {.a} {#id}`.
+  - Attr-like braces are kept as description text only when they are not valid description-list attrs. With either attribute plugin, forms like `{foo}` and `{文}` can be boolean attributes. With `descriptionListAttrs: false` and no attribute plugin they remain text.
 
 In the conversion the `**Term**` line becomes a `<dt>` and the subsequent lines become the corresponding `<dd>`.
 
@@ -158,23 +158,23 @@ For a numbered description starting at 2, use a blank line after the term or wri
   > A quotation can be the entire description.
 ```
 
-Consecutive attribute-only lines at the end of the description apply to the description list. The single block `{.x .y}`, adjacent blocks `{.x} {.y}` and two separate lines have the same effect. A normal newline, two trailing spaces and a backslash all work between attribute lines. Only consumed lines lose their separating breaks. With `markdown-it-attrs`, a name like `{.C++}` uses the active parser's rules.
+Consecutive attribute-only lines at the end of the description apply to the description list. The single block `{.x .y}`, adjacent blocks `{.x} {.y}` and two separate lines have the same effect. A normal newline, two trailing spaces and a backslash all work between attribute lines. Only consumed lines lose their separating breaks. The active attribute plugin decides how to read names such as `{.C++}`.
 
-Term-line attributes such as `{#見出し}` belong to `<dt>`. Put them after the closing `**`. In `- **{name}** {#parameter}`, the term is the literal text `{name}` and its ID is `parameter`. With `markdown-it-attrs`, inline attributes on links inside the term still belong to the link.
+Term-line attributes such as `{#見出し}` belong to `<dt>`. Put them after the closing `**`. In `- **{name}** {#parameter}`, the term is the literal text `{name}` and its ID is `parameter`. With either attribute plugin, inline attributes on links inside the term still belong to the link.
 
-An attribute line at the end of an earlier paragraph belongs to that `<p>`. A separate attribute-only paragraph in the middle stays a separate paragraph, following `markdown-it-attrs`. With delegation, `Description {.local}` followed by a final `{.group}` line puts `local` on the paragraph and `group` on the list. Both explicit-break and blank-line descriptions use these rules.
+An attribute line at the end of an earlier paragraph belongs to that `<p>`. A separate attribute-only paragraph in the middle stays a separate paragraph. With delegation, `Description {.local}` followed by a final `{.group}` line puts `local` on the paragraph and `group` on the list. Both explicit-break and blank-line descriptions use these rules.
 
 Keep each description-list attribute group in plain text. When emphasis or a character reference splits a group across inline tokens, both `'delegate'` and `'parse'` leave it in the description. On the term line this prevents conversion. For example, use `{title="A & B"}` for a literal ampersand. Markdown parses `{title="A &amp; B"}` and `{title="A *B*"}` into multiple tokens.
 
 Inside a description, a run of attribute-only paragraphs directly after a child `<ul>`, `<ol>` or generated `<dl>` belongs to that child. Blank lines between the paragraphs are fine. A paragraph with text ends the run. For example, `{.steps}` followed by a blank line and `{start=8}` sets the class and starting number on the same child `<ol>`. Leave a blank line and return to the outer bullet’s indentation to target the generated `<dl>`.
 
-With the default `markdown-it-attrs` delimiters, `{.x .y}`, `{.x} {.y}` and two consecutive lines containing `{.x}` and `{.y}` work at either level. With custom delimiters, including `BEGIN` and `END`, use one block per line.
+With the default brace delimiters, `{.x .y}`, `{.x} {.y}` and two consecutive lines containing `{.x}` and `{.y}` work at either level. With custom delimiters, including `BEGIN` and `END`, use one block per line.
 
-For a table in a description, leave a blank line after the table and put all its attributes in one group, such as `{.x .y}`. The two plugins [handle multiple lines differently](docs/markdown-it-attrs-list-behavior.md#example-e-attributes-inside-a-description).
+With `descriptionListAttrs: 'parse'` alone, the built-in parser handles these paragraphs after a child list as well as those following a generated `<dl>`. When either attribute plugin is active, it handles the paragraphs following each list with its configured filters. In `'parse'` mode the built-in parser still handles term attributes and trailing attribute lines in a description.
 
-With `descriptionListAttrs: 'parse'` alone, the built-in parser handles these paragraphs after a child list as well as those following a generated `<dl>`. When `markdown-it-attrs` is active, it handles the paragraphs following each list with its configured filters. In `'parse'` mode the built-in parser still handles term attributes and trailing attribute lines in a description.
+To apply attributes to a table, leave a blank line after the table and write a single group such as `{.wide #results}` on the next line. Without the blank line, markdown-it can read the group as another table row. The two attribute plugins [handle multiple attribute lines differently](docs/markdown-it-attrs-list-behavior.md#example-e-attributes-inside-a-description).
 
-Put all attributes for a table in one block immediately after it, such as `{.wide #results}`. Inside a converted description, a paragraph such as `{name} is a placeholder {#local}` after a child list or table keeps its text. With delegation, `local` becomes the paragraph ID and a final `{.group}` line sets the description list class. Lists and tables outside converted descriptions follow the active attribute plugin’s rules.
+Inside a converted description, a paragraph such as `{name} is a placeholder {#local}` after a child list or table keeps its text. With delegation, `local` becomes the paragraph ID and a final `{.group}` line sets the description list class. Lists and tables outside converted descriptions follow the active attribute plugin’s rules.
 
 ```md
 - **Parent**\
@@ -191,19 +191,30 @@ Put all attributes for a table in one block immediately after it, such as `{.wid
 - `descriptionListWithDiv` (boolean) — Wrap `<dt>/<dd>` pairs in a `<div>` when enabled. This option also enables description-list conversion even when `descriptionList` is `false`.
 - `descriptionListDivClass` (string) — Class applied to the wrapper `<div>` when `descriptionListWithDiv` is enabled (empty string disables the class).
 - `descriptionListAttrs` controls how description-list attributes are handled.
-  - `'delegate'` (default) passes attributes to `markdown-it-attrs`. Register it when using description-list attributes. Descriptions without attributes work without the companion plugin.
-  - `'parse'` reads description-list attributes with the built-in parser. Use it to add attributes without installing `markdown-it-attrs`. It bypasses the companion's `allowedAttributes` and `allowedAttributeValues` filters. Choose `'delegate'` if you rely on those filters.
+  - `'delegate'` (default) passes attributes to the registered attribute plugin. Descriptions without attributes work without a companion plugin.
+  - `'parse'` reads description-list attributes with the built-in parser. It bypasses the companion's `allowedAttributes` and `allowedAttributeValues` filters for the syntax it consumes. Choose `'delegate'` if you rely on those filters.
   - `false` disables special handling and migration of description-list attributes. Other plugins can still interpret the syntax.
 
-If you already use `markdown-it-attrs`, leave `descriptionListAttrs` at its default. This example allows only `class` and `id` on both terms and lists. Put each attribute-only paragraph at the indentation of the list it belongs to. Several consecutive paragraphs at the same level can target the same generated `<dl>`.
+### Choosing an attribute plugin
+
+You can convert lists without installing an attribute plugin. To use attributes such as `{#steps start=8}` on ordered lists or delegate description-list attributes, register **one** of the following packages per markdown-it instance.
+
+- Use `@peaceroad/markdown-it-attrs` 5.0.1-p7d.2 to match the examples and the offline preview. This fork recognizes a [return to the parent list](docs/markdown-it-attrs-list-behavior.md#example-d-marker-spans-and-explicit-numbers) and works in either registration order with `@peaceroad/markdown-it-strong-ja` 0.11.0.
+- If you already use upstream `markdown-it-attrs` 5.0.1, you can keep it. Import `markdownItAttrs` from `'markdown-it-attrs'` in the example below. With strong-ja 0.11.0, [register attrs first](docs/markdown-it-attrs-list-behavior.md#registering-strong-ja) so a separate `{#id}` line attaches to the intended list.
+
+With either package, keep `descriptionListAttrs` at its default of `'delegate'`. This example allows only `class` and `id`. To accept `start=8` as well, add `'start'` to `allowedAttributes`.
 
 ```js
-import markdownItAttrs from 'markdown-it-attrs'
+import mdit from 'markdown-it'
+import mditNumberingUl from '@peaceroad/markdown-it-numbering-ul-regarded-as-ol'
+import markdownItAttrs from '@peaceroad/markdown-it-attrs'
 
 const md = mdit()
   .use(mditNumberingUl, { descriptionList: true })
   .use(markdownItAttrs, { allowedAttributes: ['class', 'id'] })
 ```
+
+Put each attribute-only paragraph at the indentation of the list it belongs to. Several consecutive paragraphs at the same level can target the same generated `<dl>`.
 
 Use `'parse'` for trusted Markdown when you want term and list attributes without a companion plugin. It accepts brace groups such as `{.term #index}` and `{title='a}b'}`. It leaves ordinary inline attributes such as `Description {.local}` in the text. The following example puts `term` on `<dt>` and `glossary` on `<dl>`.
 
@@ -229,7 +240,7 @@ When several attributes target the same element, the last accepted value wins. T
 
 With the default delimiters and no filters, the result includes `<dt id="final" class="term">` and `<dl class="glossary print" id="guide">`. With `'delegate'` and `allowedAttributeValues: ['draft', 'notes']`, only `id="draft"` and `id="notes"` survive. The host applies its filters to the supplied names and values before the plugin combines them.
 
-The same rules apply to attribute paragraphs following a direct child list in a description. When `markdown-it-attrs` handles a suffix on a description paragraph or a direct child item, the host still selects the target element. For example, `Body {#a ID=b}` gives that paragraph `id="b"`. With `'parse'` alone, this inline suffix stays in the body. With `descriptionListAttrs: false`, the host handles ordinary description attributes. Ordered lists still follow the [numbering rules](#structures).
+The same rules apply to attribute paragraphs following a direct child list in a description. When either attribute plugin handles a suffix on a description paragraph or a direct child item, the host still selects the target element. For example, `Body {#a ID=b}` gives that paragraph `id="b"`. With `'parse'` alone, this inline suffix stays in the body. With `descriptionListAttrs: false`, the host handles ordinary description attributes. Ordered lists still follow the [numbering rules](#structures).
 
 Choose unique IDs across the document. The plugin leaves IDs on separate elements independent, including a term and its enclosing list.
 
