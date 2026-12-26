@@ -258,7 +258,7 @@ Upstream 5.0.1 treats the group before the emphasis as a paragraph attribute. In
 
 ## Registering strong-ja
 
-The fork accepts either registration order with `@peaceroad/markdown-it-strong-ja` 0.11.0. When pairing that version with upstream `markdown-it-attrs` 5.0.1, register the attribute plugin first.
+With `@peaceroad/markdown-it-strong-ja` 0.12.0, you can register either attribute plugin before or after strong-ja. Both orders give the list below `id="steps"` and `start="8"` and leave no empty paragraph.
 
 ```js
 md.use(markdownItAttrs).use(strongJa).use(mditNumberingUl, { descriptionList: true })
@@ -271,7 +271,7 @@ md.use(markdownItAttrs).use(strongJa).use(mditNumberingUl, { descriptionList: tr
 {#steps start=8}
 ```
 
-This order gives the list `id="steps"` and `start="8"`. In the reverse order, strong-ja 0.11.0 can append an empty text token to a line containing `#`. Upstream 5.0.1 expects a single text token and can put the attributes on an empty paragraph after the list. The fork ignores the extra token.
+If you still use strong-ja 0.11.0 with upstream `markdown-it-attrs` 5.0.1, register the attribute plugin first as shown above. In the reverse order, strong-ja 0.11.0 can append an empty text token to a line containing `#`. Upstream 5.0.1 expects a single text token and can put the attributes on an empty paragraph after the list. The fork ignores the extra token.
 
 Inside a generated `<dd>`, this plugin tracks attribute paragraphs belonging to a direct child list. If the host consumes the text but leaves the paragraph, the child receives the accepted attributes in either order.
 

@@ -199,8 +199,10 @@ Inside a converted description, a paragraph such as `{name} is a placeholder {#l
 
 You can convert lists without installing an attribute plugin. To use attributes such as `{#steps start=8}` on ordered lists or delegate description-list attributes, register **one** of the following packages per markdown-it instance.
 
-- Use `@peaceroad/markdown-it-attrs` 5.0.1-p7d.2 to match the examples and the offline preview. This fork recognizes a [return to the parent list](docs/markdown-it-attrs-list-behavior.md#example-d-marker-spans-and-explicit-numbers) and works in either registration order with `@peaceroad/markdown-it-strong-ja` 0.11.0.
-- If you already use upstream `markdown-it-attrs` 5.0.1, you can keep it. Import `markdownItAttrs` from `'markdown-it-attrs'` in the example below. With strong-ja 0.11.0, [register attrs first](docs/markdown-it-attrs-list-behavior.md#registering-strong-ja) so a separate `{#id}` line attaches to the intended list.
+- Use `@peaceroad/markdown-it-attrs` 5.0.1-p7d.2 to match the examples and the offline preview. This fork recognizes a [return to the parent list](docs/markdown-it-attrs-list-behavior.md#example-d-marker-spans-and-explicit-numbers).
+- If you already use upstream `markdown-it-attrs` 5.0.1, you can keep it. Import `markdownItAttrs` from `'markdown-it-attrs'` in the example below. After a nested list, leave a blank line before an attribute paragraph for the parent list.
+
+You can [register `@peaceroad/markdown-it-strong-ja` 0.12.0 before or after the attribute plugin](docs/markdown-it-attrs-list-behavior.md#registering-strong-ja). In both orders, a separate attribute paragraph after an ordered list applies to that list.
 
 With either package, keep `descriptionListAttrs` at its default of `'delegate'`. This example allows only `class` and `id`. To accept `start=8` as well, add `'start'` to `allowedAttributes`.
 
