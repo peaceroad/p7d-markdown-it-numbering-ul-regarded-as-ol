@@ -137,7 +137,7 @@ const matchContextSequence = (symbols) => {
   let bestDistance = Infinity
   let bestStart = Infinity
   for (const type of _CONTEXT_SEQUENCE_TYPES) {
-    const indexes = _COMPILED_BY_NAME.get(type.name).symbolIndexMap
+    const indexes = type.symbolIndexMap
     const start = indexes.get(symbols[0])
     if (start === undefined) continue
     let previous = start
@@ -380,11 +380,9 @@ export const compiledTypes = () => COMPILED_TYPES
 
 const _TYPE_INFO_BY_NAME = new Map(types.types.map(type => [type.name, type]))
 const _UPPER_ROMAN_TYPE = _TYPE_INFO_BY_NAME.get('upper-roman')
-const _COMPILED_BY_NAME = new Map(COMPILED_TYPES.map(type => [type.name, type]))
-
-const _CONTEXT_SEQUENCE_TYPES = types.types.filter(type => type.contextSequence === true)
+const _CONTEXT_SEQUENCE_TYPES = COMPILED_TYPES.filter(type => _TYPE_INFO_BY_NAME.get(type.name).contextSequence)
 const _CONTEXT_SEQUENCE_SYMBOLS = new Set(
-  _CONTEXT_SEQUENCE_TYPES.flatMap(type => type.symbols)
+  _CONTEXT_SEQUENCE_TYPES.flatMap(type => [...type.symbolIndexMap.keys()])
 )
 
 const addCandidate = (buckets, codePoint, entry) => {
@@ -432,6 +430,11 @@ const _FLATTENED_PATTERNS_BY_LEAD = (() => {
   }
   return buckets
 })()
+
+// A non-marker first character rules out the entire bullet list before
+// collecting the other items for sequence detection.
+export const mayStartMarker = content =>
+  _FLATTENED_PATTERNS_BY_LEAD.has(content.trimStart().codePointAt(0))
 
 const matchMarker = (text, preferredType) => {
   const bucket = _FLATTENED_PATTERNS_BY_LEAD.get(text.codePointAt(0))

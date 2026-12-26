@@ -75,6 +75,16 @@ assert.equal(md.render(grouped),
   '<li>\n<ol role="list" start="5" class="ol-circled-decimal">\n' +
   '<li><span class="li-num" aria-hidden="true">⑤</span> 次</li>\n</ol>\n</li>\n</ul>\n')
 checkStructure(md.parse(grouped, {}), grouped)
+
+// Ruling out the parent's first marker must leave its descendants eligible.
+const unnumbered = '- 通常の項目\n  - （ア）子\n    - 🆉 孫\n- ② 本文'
+const mixedLevels = md.parse(unnumbered, {})
+checkStructure(mixedLevels, unnumbered)
+assert.equal(mixedLevels[0].type, 'bullet_list_open')
+assert.deepEqual(mixedLevels.filter(t => t.type === 'ordered_list_open').map(t => t._markerInfo.type),
+  ['katakana', 'filled-squared-upper-latin'])
+assert.match(md.render(unnumbered), /<li>② 本文<\/li>/)
+
 const counter = mdit().use(plugin, { useCounterStyle: true })
 for (const [src, values, kind, type] of [
   ['- ア、甲\n- ア、乙\n- ウ、丙', [1, 1, 3], 'katakana'],

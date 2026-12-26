@@ -1,6 +1,6 @@
 // Phase 1: List Structure Analysis and Marker Detection
 // Analyze only, no token conversion
-import { detectMarkerTypeWithContext, detectSequencePattern } from './types-utility.js'
+import { detectMarkerTypeWithContext, detectSequencePattern, mayStartMarker } from './types-utility.js'
 import { createMarkerInfo, buildListCloseIndexMap } from './list-helpers.js'
 
 /**
@@ -74,8 +74,10 @@ function analyzeListItem(tokens, startIndex, endIndex, closeMap, listInfos, dire
     inline.level === direct.paragraphLevel + 1 ? inline.content : ''
   // Every item must supply a marker. A leading list or quote rules out
   // conversion, but its descendants still need analysis.
-  if (!content) direct.contents = null
-  else if (direct.contents) direct.contents.push(content)
+  if (direct.contents) {
+    if (!content || (!direct.contents.length && !mayStartMarker(content))) direct.contents = null
+    else direct.contents.push(content)
+  }
 
   for (let i = startIndex + 1; i < endIndex; i++) {
     const token = tokens[i]
