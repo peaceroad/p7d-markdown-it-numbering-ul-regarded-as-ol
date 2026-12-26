@@ -4,6 +4,7 @@ import mdit from 'markdown-it'
 import attrs, { useUpstream } from './attrs.js'
 import deflist from 'markdown-it-deflist'
 import strongJa from '@peaceroad/markdown-it-strong-ja'
+import cjkBreaks from '@peaceroad/markdown-it-cjk-breaks-mod'
 import plugin from '../index.js'
 import { processHtmlBlocks } from '../src/phase4-html-blocks.js'
 import { compiledTypes, getSymbolForNumber, getTypeAttributes } from '../src/types-utility.js'
@@ -533,18 +534,34 @@ for (const order of ['plain', 'first', 'last']) {
     }
   }
 }
-// This Japanese punctuation boundary requires strong-ja's core repair.
-const repairedTerm = '- **A*「見本」*日本**\\\n  説明'
-assert.equal(mdit().use(plugin, { descriptionList: true }).render(repairedTerm), mdit().render(repairedTerm))
-for (const order of ['sp', 'ps', 'asp', 'aps', 'pas', 'psa', 'sap', 'spa']) {
+
+function withCompanions(order) {
   const parser = mdit()
   for (const rule of order) {
     if (rule === 's') parser.use(strongJa)
     if (rule === 'a') parser.use(attrs)
     if (rule === 'p') parser.use(plugin, { descriptionList: true })
+    if (rule === 'c') parser.use(cjkBreaks, { either: true, normalizeSoftBreaks: true })
   }
+  return parser
+}
+
+// A standalone attribute paragraph must disappear once the native list owns it.
+function checkStepTarget(parser, order) {
+  const tokens = parser.parse('3. First\n4. Next\n\n{#steps start=8}', {})
+  const targets = tokens.filter(t => t.type === 'ordered_list_open' || (t.type === 'paragraph_open' && !t.hidden))
+  assert.deepEqual(targets.map(t => [t.tag, t.attrGet('id'), t.attrGet('start')]), [['ol', 'steps', '8']], order)
+}
+
+// This Japanese punctuation boundary requires strong-ja's core repair.
+const repairedTerm = '- **A*「見本」*日本**\\\n  説明'
+const companionOrders = ['asp', 'aps', 'pas', 'psa', 'sap', 'spa']
+assert.equal(mdit().use(plugin, { descriptionList: true }).render(repairedTerm), mdit().render(repairedTerm))
+for (const order of ['sp', 'ps', ...companionOrders]) {
+  const parser = withCompanions(order)
   assert.match(parser.render(repairedTerm), /<dt>A<em>「見本」<\/em>日本<\/dt>/, order)
   if (order.includes('a')) {
+    checkStepTarget(parser, order)
     const withId = repairedTerm.replace('日本**', '日本** {#term}')
     assert.match(parser.render(withId), /<dt id="term">A<em>「見本」<\/em>日本<\/dt>/, order)
 
@@ -585,6 +602,35 @@ for (const order of ['sp', 'ps', 'asp', 'aps', 'pas', 'psa', 'sap', 'spa']) {
     }
   }
 }
+
+// Insert CJK at each position. Compare host-owned behavior in the same order.
+const cjkTerm = '- **A*「見本」*日本** {#term}\\\n  本文&#10;abc\n  次  \n  続き {#local}\n  {#group}'
+const nestedSteps = '- **親**\n\n  - ① 手順\n    - ① 子\n  - ② 次\n\n  {#steps start=8}\n\n{#outer}'
+for (const base of companionOrders) {
+  for (let i = 0; i <= base.length; i++) {
+    const order = base.slice(0, i) + 'c' + base.slice(i)
+    const parser = withCompanions(order)
+    const controlOrder = order.replace('p', '')
+    const control = withCompanions(controlOrder)
+    checkStepTarget(control, controlOrder)
+    checkStepTarget(parser, order)
+
+    // Preserve the decoded LF and the hard break. CJK removes only the soft break.
+    assert.equal(parser.render(cjkTerm), '<dl id="group">\n<dt id="term">A<em>「見本」</em>日本</dt>\n' +
+      '<dd>\n<p id="local">本文\nabc次<br>\n続き</p>\n</dd>\n</dl>\n', order)
+    const body = control.render('*例*文\nabc')
+    assert.equal(parser.render('- **語**\\\n  *例*文\n  abc'),
+      '<dl>\n<dt>語</dt>\n<dd>\n' + body + '</dd>\n</dl>\n', order)
+
+    const tokens = parser.parse(nestedSteps, {})
+    checkStructure(tokens, nestedSteps)
+    assert.equal(tokens[0].attrGet('id'), 'outer', order)
+    const lists = tokens.filter(t => t.type === 'ordered_list_open')
+    assert.deepEqual(lists.map(t => [t.attrGet('id'), t.attrGet('start')]), [['steps', '8'], [null, null]], order)
+    assert.deepEqual(labels(parser, nestedSteps), ['⑧', '①', '⑨'], order)
+  }
+}
+
 const noEmphasis = mdit().disable('emphasis')
 const strongTerm = '- **語**\\\n  説明'
 assert.equal(noEmphasis.use(plugin, { descriptionList: true }).render(strongTerm), mdit().disable('emphasis').render(strongTerm))
