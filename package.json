@@ -9,7 +9,7 @@
     "src/",
     "debug/",
     "css/",
-    "docs/",
+    "docs/*.md",
     "listTypes.json",
     "README.md",
     "LICENSE"
